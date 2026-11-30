@@ -1,5 +1,14 @@
 # Glow
 
+> [!WARNING]
+>
+> This module path is deprecated and will not receive further updates. Use
+> [`charm.land/glow/v3`](https://pkg.go.dev/charm.land/glow/v3) instead:
+>
+> ```bash
+> go get charm.land/glow/v3@latest
+> ```
+
 Render markdown on the CLI, with _pizzazz_!
 
 <p align="center">

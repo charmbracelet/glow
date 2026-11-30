@@ -1,3 +1,4 @@
+// Deprecated: use charm.land/glow/v3 instead.
 module github.com/charmbracelet/glow
 
 go 1.16
