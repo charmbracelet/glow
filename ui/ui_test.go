@@ -5,7 +5,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
+
+func TestSpaceOpensDocumentWhileBrowsing(t *testing.T) {
+	m := newModel(Config{Path: t.TempDir()}, "").(model)
+	m.stash.markdowns = []*markdown{{}}
+	m.stash.updatePagination()
+
+	stash, _ := m.stash.update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if stash.viewState != stashStateLoadingDocument {
+		t.Fatal("pressing space should open the selected document")
+	}
+}
 
 func TestNewModelLoadsDocumentBody(t *testing.T) {
 	dir := t.TempDir()
