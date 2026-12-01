@@ -183,9 +183,13 @@ func newModel(cfg Config, content string) tea.Model {
 		// on resize or when image support gets enabled mid-session.
 		body := content
 		if body == "" {
-			if b, err := os.ReadFile(path); err == nil {
-				body = string(b)
+			b, err := os.ReadFile(path)
+			if err != nil {
+				log.Error("unable to read file", "file", path, "error", err)
+				m.fatalErr = err
+				return m
 			}
+			body = string(b)
 		}
 		m.pager.currentDocument = markdown{
 			localPath: path,
@@ -193,13 +197,6 @@ func newModel(cfg Config, content string) tea.Model {
 			Modtime:   info.ModTime(),
 			Body:      string(utils.RemoveFrontmatter([]byte(body))),
 		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			log.Error("unable to read file", "file", path, "error", err)
-			m.fatalErr = err
-			return m
-		}
-		m.pager.currentDocument.Body = string(utils.RemoveFrontmatter(content))
 	}
 
 	return m
