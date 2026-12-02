@@ -41,3 +41,31 @@ func TestGlamourRenderTextSizing(t *testing.T) {
 		t.Errorf("expected no leftover markers in pager output, got %q", out)
 	}
 }
+
+func TestGlamourRenderMermaid(t *testing.T) {
+	common := &commonModel{
+		cfg: Config{
+			GlamourEnabled:  true,
+			GlamourStyle:    "tokyo-night",
+			GlamourMaxWidth: 80,
+		},
+		styles: newStyles(true),
+		width:  100,
+		height: 40,
+	}
+	m := newPagerModel(common)
+	m.currentDocument = markdown{Note: "diagram.md"}
+	m.setSize(100, 40)
+
+	md := "# Architecture\n\n```mermaid\nflowchart LR\n  A[Client] --> B[Server]\n```\n"
+	out, _, err := glamourRender(m, md, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "GLOWMEDIAPLACEHOLDER") {
+		t.Errorf("leftover media placeholder in TUI pager output")
+	}
+	if !strings.Contains(out, "Client") || !strings.Contains(out, "Server") || !strings.Contains(out, "▶") {
+		t.Errorf("expected rendered mermaid flowchart in TUI pager output, got:\n%s", out)
+	}
+}

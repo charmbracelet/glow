@@ -161,7 +161,19 @@ glow -w 60
 ### Paging
 
 CLI output can be displayed in your preferred pager with the `-p` flag. This defaults
-to the ANSI-aware `less -r` if `$PAGER` is not explicitly set.
+to the ANSI-aware `less -r` if `$PAGER` is not explicitly set. When the document
+contains images and your terminal supports native pixel graphics (**Sixel**,
+**Kitty**, or **iTerm2**), `glow -p` automatically uses a built-in `less`-style
+graphics-aware pager with viewport-clipped native pixel rendering (set
+`GLOW_BUILTIN_PAGER=0` or `GLOW_IMAGE_PROTOCOL=halfblock` to force external `less`).
+
+### Mermaid Diagrams
+
+Fenced ```` ```mermaid ```` blocks (flowcharts with subgraphs, sequence diagrams
+with nested `alt`/`else`/`opt`/`loop`/`par` frames and notes, state/class/ER
+diagrams, pie/gantt charts, mindmaps, and git graphs) are rendered natively in
+the terminal with zero external dependencies across CLI, `-p` pager, and `-t` TUI
+modes. Disable with `--mermaid=false` or `mermaid: false` in `glow.yml`.
 
 ### Images
 
@@ -246,6 +258,8 @@ images: true
 imageMaxRows: 20
 # load images referenced by http(s) URLs, disabled to avoid leaking your IP
 loadRemoteImages: false
+# render fenced mermaid diagrams
+mermaid: true
 ```
 
 ## Contributing
