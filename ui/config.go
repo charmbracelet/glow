@@ -28,6 +28,9 @@ type Config struct {
 	// loaded.
 	LoadRemoteImages bool `env:"GLOW_LOAD_REMOTE_IMAGES" envDefault:"false"`
 
+	// DisableMermaid disables rendering fenced mermaid diagrams in the TUI.
+	DisableMermaid bool `env:"GLOW_DISABLE_MERMAID" envDefault:"false"`
+
 	// Working directory or file path
 	Path string
 

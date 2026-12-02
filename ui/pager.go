@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
 	glamansi "charm.land/glamour/v2/ansi"
+	"charm.land/glow/v3/media"
 	"charm.land/glow/v3/utils"
 	"charm.land/lipgloss/v2"
 	"github.com/atotto/clipboard"
@@ -700,6 +701,26 @@ func glamourRender(m pagerModel, markdown string, loadRemoteImages bool) (string
 		markdown = utils.WrapCodeBlock(markdown, filepath.Ext(m.currentDocument.Note))
 	}
 
+	var mediaPre media.PreprocessResult
+	if !isCode && !m.common.cfg.DisableMermaid {
+		mediaWidth := width
+		if m.viewport.Width() > mediaWidth {
+			mediaWidth = min(m.viewport.Width()-2, 140)
+		}
+		if m.common.cfg.ShowLineNumbers {
+			mediaWidth = max(36, mediaWidth-lineNumberWidth)
+		}
+		mediaPre = media.Preprocess(markdown, media.RenderOptions{
+			MaxWidth:      mediaWidth,
+			Style:         m.common.cfg.GlamourStyle,
+			EnableMermaid: true,
+			EnableImages:  false,
+			TUIMode:       true,
+			IsTTY:         true,
+		})
+		markdown = mediaPre.Markdown
+	}
+
 	out, err := r.Render(markdown)
 	if err != nil {
 		return "", nil, fmt.Errorf("error rendering markdown: %w", err)
@@ -713,6 +734,7 @@ func glamourRender(m pagerModel, markdown string, loadRemoteImages bool) (string
 		out = strings.TrimSpace(out)
 	} else {
 		out = utils.ApplyTextSizing(out)
+		out = media.Splice(out, mediaPre.Replacements)
 	}
 
 	// trim lines

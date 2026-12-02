@@ -30,6 +30,12 @@ func TestGlowFlags(t *testing.T) {
 				return width == 40
 			},
 		},
+		{
+			args: []string{"--mermaid=false"},
+			check: func() bool {
+				return !enableMermaid
+			},
+		},
 	}
 
 	for _, v := range tt {

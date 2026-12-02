@@ -19,6 +19,8 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
+	"charm.land/glow/v3/media"
+	gpager "charm.land/glow/v3/pager"
 	"charm.land/glow/v3/ui"
 	"charm.land/glow/v3/utils"
 	"github.com/caarlos0/env/v11"
@@ -48,6 +50,7 @@ var (
 	images           bool
 	imageMaxRows     int
 	loadRemoteImages bool
+	enableMermaid    bool
 
 	// imageProtocol is the graphics protocol detected for the terminal. It
 	// is resolved at most once via imageProtocolForCLI.
@@ -185,6 +188,7 @@ func validateOptions(cmd *cobra.Command) error {
 	images = viper.GetBool("images")
 	imageMaxRows = viper.GetInt("imageMaxRows")
 	loadRemoteImages = viper.GetBool("loadRemoteImages")
+	enableMermaid = viper.GetBool("mermaid")
 
 	if pager && tui {
 		return errors.New("cannot use both pager and tui")
@@ -308,13 +312,23 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 	}
 
 	isCode := !utils.IsMarkdownFile(src.URL)
+	isPager := pager
+	isTUI := tui
 
-	// Only the direct output mode can display graphics protocol sequences:
-	// external pagers redraw text themselves and the TUI detects graphics
-	// support on its own.
-	useImages := images && !isCode &&
-		!pager && !cmd.Flags().Changed("pager") &&
-		!tui && !cmd.Flags().Changed("tui")
+	rawContent := string(b)
+	if isTUI {
+		path := ""
+		if !isURL(src.URL) {
+			path = src.URL
+		}
+		return runTUI(path, rawContent)
+	}
+
+	// Direct CLI output uses Glamour's native image rendering. Pager mode (-p)
+	// uses Glow's graphics-aware pager (with viewport-clipped Sixel/Kitty/iTerm2
+	// or half-block fallback for external pagers), while Mermaid diagrams are
+	// rendered in all non-code modes.
+	useGlamourImages := images && !isCode && !isPager
 
 	// initialize glamour
 	options := []glamour.TermRendererOption{
@@ -326,7 +340,7 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 	if utils.SupportsHyperlinks(os.Environ()) {
 		options = append(options, glamour.WithHyperlinkMode(ansi.HyperlinkModeInline))
 	}
-	if useImages {
+	if useGlamourImages {
 		if p := imageProtocolForCLI(); p != ansi.ImageProtocolNone {
 			options = append(options,
 				glamour.WithImageProtocol(p),
@@ -344,10 +358,18 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		return fmt.Errorf("unable to create renderer: %w", err)
 	}
 
-	content := string(b)
+	content := rawContent
 	ext := filepath.Ext(src.URL)
 	if isCode {
-		content = utils.WrapCodeBlock(string(b), ext)
+		content = utils.WrapCodeBlock(rawContent, ext)
+	}
+
+	var mediaPre media.PreprocessResult
+	isTTY := term.IsTerminal(int(os.Stdout.Fd()))
+	pagerImages := isPager && images && !isCode
+	if !isCode && (enableMermaid || pagerImages) {
+		mediaPre = preprocessCLIMedia(cmd, content, src.URL, baseURL, isPager, pagerImages, isTTY)
+		content = mediaPre.Markdown
 	}
 
 	out, err := r.Render(content)
@@ -356,10 +378,27 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 	}
 
 	out = utils.ApplyTextSizing(out)
+	out, placements := media.SpliceWithPlacements(out, mediaPre)
 
 	// display
 	switch {
-	case pager || cmd.Flags().Changed("pager"):
+	case isPager:
+		if len(placements) > 0 {
+			title := filepath.Base(src.URL)
+			if title == "" || title == "." {
+				title = "stdin"
+			}
+			if err := gpager.Run(gpager.Options{
+				Title:      title,
+				Content:    out,
+				Placements: placements,
+				Style:      style,
+				Protocol:   mediaPre.Protocol,
+			}); err == nil {
+				return nil
+			}
+		}
+
 		pagerCmd := os.Getenv("PAGER")
 		if pagerCmd == "" {
 			pagerCmd = "less -r"
@@ -376,18 +415,108 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 			return fmt.Errorf("unable to run command: %w", err)
 		}
 		return nil
-	case tui || cmd.Flags().Changed("tui"):
-		path := ""
-		if !isURL(src.URL) {
-			path = src.URL
-		}
-		return runTUI(path, content)
 	default:
 		if _, err = fmt.Fprint(w, out); err != nil {
 			return fmt.Errorf("unable to write to writer: %w", err)
 		}
 		return nil
 	}
+}
+
+func preprocessCLIMedia(cmd *cobra.Command, content, srcURL, baseURL string, isPager, pagerImages, isTTY bool) media.PreprocessResult {
+	mediaWidth := int(width)
+	if mediaWidth == 0 {
+		mediaWidth = 80
+	}
+	if !cmd.Flags().Changed("width") && isTTY {
+		mediaWidth = adaptMediaWidth(mediaWidth)
+	}
+
+	baseDir := ""
+	if srcURL != "" && !isURL(srcURL) {
+		baseDir = filepath.Dir(srcURL)
+	} else if cwd, err := os.Getwd(); err == nil {
+		baseDir = cwd
+	}
+
+	proto, err := media.ParseImageProtocol(os.Getenv("GLOW_IMAGE_PROTOCOL"))
+	if err != nil {
+		proto = media.ProtocolAuto
+	}
+	useBuiltinPager := pagerImages && canUseBuiltinGraphicsPager(isTTY, proto)
+
+	var cellW, cellH int
+	maxImgRows := imageMaxRows
+	if useBuiltinPager {
+		caps := media.ProbeTerminal()
+		cellW, cellH = caps.CellW, caps.CellH
+		if maxImgRows <= 0 && caps.Rows > 0 {
+			maxImgRows = min(max(caps.Rows-6, 18), 42)
+		}
+	}
+
+	return media.Preprocess(content, media.RenderOptions{
+		BaseDir:          baseDir,
+		BaseURL:          baseURL,
+		MaxWidth:         mediaWidth,
+		MaxImageRows:     maxImgRows,
+		Style:            style,
+		ImageProtocol:    proto,
+		EnableMermaid:    enableMermaid,
+		EnableImages:     pagerImages,
+		LoadRemoteImages: loadRemoteImages,
+		PagerMode:        isPager,
+		BuiltinPagerMode: useBuiltinPager,
+		IsTTY:            isTTY,
+		CellW:            cellW,
+		CellH:            cellH,
+	})
+}
+
+func adaptMediaWidth(current int) int {
+	termW, _, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil || termW <= 0 {
+		return current
+	}
+	if termW-2 < current {
+		return max(36, termW-2)
+	}
+	if termW-2 > current {
+		return min(termW-2, 140)
+	}
+	return current
+}
+
+// canUseBuiltinGraphicsPager reports whether glow -p should use its built-in
+// graphics-aware pager (which renders viewport-clipped Sixel/Kitty/iTerm2
+// images at native pixel resolution). It activates automatically when PAGER is
+// unset or standard "less", while honoring custom pagers or GLOW_BUILTIN_PAGER=0.
+func canUseBuiltinGraphicsPager(isTTY bool, proto media.ImageProtocol) bool {
+	if !isTTY {
+		return false
+	}
+	if proto == media.ProtocolHalfBlock || proto == media.ProtocolASCII || proto == media.ProtocolNone {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLOW_BUILTIN_PAGER"))) {
+	case "0", "false", "off", "no":
+		return false
+	case "1", "true", "on", "yes":
+		return true
+	}
+	if media.IsNativeGraphicsProtocol(proto) {
+		return true
+	}
+	pagerEnv := strings.TrimSpace(os.Getenv("PAGER"))
+	if pagerEnv == "" {
+		return true
+	}
+	fields, err := shell.Fields(pagerEnv, os.Getenv)
+	if err != nil || len(fields) == 0 {
+		return true
+	}
+	base := strings.ToLower(filepath.Base(fields[0]))
+	return base == "less"
 }
 
 func runTUI(path string, content string) error {
@@ -415,6 +544,7 @@ func runTUI(path string, content string) error {
 	cfg.ImageMaxRows = viper.GetInt("imageMaxRows")
 	// The env var is read by env.ParseAs, the config file by Viper.
 	cfg.LoadRemoteImages = cfg.LoadRemoteImages || viper.GetBool("loadRemoteImages")
+	cfg.DisableMermaid = cfg.DisableMermaid || !enableMermaid
 
 	// Run Bubble Tea program
 	prog, cleanup := ui.NewProgram(cfg, content)
@@ -475,6 +605,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&images, "images", "", true, "render images when the terminal supports it (kitty or sixel graphics; GLOW_IMAGE_PROTOCOL to override)")
 	rootCmd.Flags().IntVar(&imageMaxRows, "image-max-rows", 20, "maximum number of terminal rows an image may occupy (0 for no limit)")
+	rootCmd.Flags().BoolVar(&enableMermaid, "mermaid", true, "render fenced mermaid diagrams")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", false, "enable mouse wheel (TUI-mode only)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
 
@@ -490,6 +621,7 @@ func init() {
 	_ = viper.BindPFlag("all", rootCmd.Flags().Lookup("all"))
 	_ = viper.BindPFlag("images", rootCmd.Flags().Lookup("images"))
 	_ = viper.BindPFlag("imageMaxRows", rootCmd.Flags().Lookup("image-max-rows"))
+	_ = viper.BindPFlag("mermaid", rootCmd.Flags().Lookup("mermaid"))
 
 	viper.SetDefault("style", "auto")
 	viper.SetDefault("width", 0)
@@ -497,6 +629,7 @@ func init() {
 	viper.SetDefault("images", true)
 	viper.SetDefault("imageMaxRows", 20)
 	viper.SetDefault("loadRemoteImages", false)
+	viper.SetDefault("mermaid", true)
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }
