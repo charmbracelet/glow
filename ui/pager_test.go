@@ -7,6 +7,7 @@ import (
 
 func TestGlamourRenderTextSizing(t *testing.T) {
 	t.Setenv("GLOW_TEXT_SIZING", "on")
+	t.Setenv("TMUX", "")
 
 	common := &commonModel{
 		cfg: Config{

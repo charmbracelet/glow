@@ -28,12 +28,17 @@ var textSizingEnabled = sync.OnceValue(detectTextSizing)
 
 // TextSizingEnabled reports whether the terminal supports kitty's text
 // sizing protocol (OSC 66), auto-detecting support on first call and caching
-// the result. Set GLOW_TEXT_SIZING to on/off to override detection.
+// the result. Set GLOW_TEXT_SIZING to on/off to override detection, except
+// inside tmux, which drops OSC 66 sequences: there it is always off.
 func TextSizingEnabled() bool {
 	return textSizingEnabled()
 }
 
 func detectTextSizing() bool {
+	if os.Getenv("TMUX") != "" {
+		return false
+	}
+
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLOW_TEXT_SIZING"))) {
 	case "0", "false", "off", "no":
 		return false

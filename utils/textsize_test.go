@@ -144,6 +144,7 @@ func TestApplyTextSizingNestedStyles(t *testing.T) {
 }
 
 func TestDetectTextSizingEnvOverride(t *testing.T) {
+	t.Setenv("TMUX", "")
 	t.Setenv("GLOW_TEXT_SIZING", "off")
 	if detectTextSizing() {
 		t.Error("expected detection to be disabled")
@@ -151,6 +152,34 @@ func TestDetectTextSizingEnvOverride(t *testing.T) {
 	t.Setenv("GLOW_TEXT_SIZING", "on")
 	if !detectTextSizing() {
 		t.Error("expected detection to be forced on")
+	}
+}
+
+// TestDetectTextSizingTmux checks that text sizing is off inside tmux, even
+// when forced on: tmux drops OSC 66 sequences along with their text.
+func TestDetectTextSizingTmux(t *testing.T) {
+	const tmux = "/tmp/tmux-1000/default,1234,0"
+	tt := []struct {
+		name   string
+		env    string
+		tmux   string
+		expect bool
+	}{
+		{"forced on in tmux", "on", tmux, false},
+		{"forced on (yes) in tmux", "yes", tmux, false},
+		{"forced off in tmux", "off", tmux, false},
+		{"auto in tmux", "", tmux, false},
+		{"forced on outside tmux", "on", "", true},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GLOW_TEXT_SIZING", tc.env)
+			t.Setenv("TMUX", tc.tmux)
+			if got := detectTextSizing(); got != tc.expect {
+				t.Errorf("detectTextSizing() with GLOW_TEXT_SIZING=%q TMUX=%q = %v, want %v",
+					tc.env, tc.tmux, got, tc.expect)
+			}
+		})
 	}
 }
 
@@ -171,6 +200,7 @@ func TestGlamourStyleTextSizing(t *testing.T) {
 		return out
 	}
 
+	t.Setenv("TMUX", "")
 	textSizingEnabled = sync.OnceValue(detectTextSizing)
 	t.Setenv("GLOW_TEXT_SIZING", "off")
 	if out := render(t); strings.Contains(out, markerPrefix) {
