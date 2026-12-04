@@ -190,6 +190,22 @@ image wasn't loaded. Set `loadRemoteImages: true` in your config (or
 document's text appears right away, and a spinner in the status bar spins while
 the remote images are being fetched.
 
+### Heading Sizes
+
+If your terminal supports kitty's text sizing protocol, headings are rendered
+bigger than the rest of the text: level 1 headings at 3x, level 2 at 2x and
+level 3 at 1.5x.
+
+Support is detected automatically, and can be forced with the
+`GLOW_TEXT_SIZING` environment variable (`on` or `off`).
+
+Headings with a background color, like level 1 headings in the dark style, are
+kept at normal size.
+
+Text sizing doesn't work inside tmux, which drops the text sizing sequences
+together with the heading text. Auto-detection turns it off there, but forcing
+it on with `GLOW_TEXT_SIZING=on` will hide the headings.
+
 ### Styles
 
 You can choose a style with the `-s` flag. When no flag is provided `glow` tries
