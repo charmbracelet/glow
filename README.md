@@ -163,6 +163,9 @@ glow -w 60
 CLI output can be displayed in your preferred pager with the `-p` flag. This defaults
 to the ANSI-aware `less -r` if `$PAGER` is not explicitly set.
 
+Images are not shown in this mode, because external pagers can't keep graphics in
+place while scrolling. Use `glow -t` (the built-in pager) for paging with images.
+
 ### Images
 
 If your terminal supports the kitty graphics protocol (e.g. kitty, Ghostty,
@@ -230,7 +233,7 @@ Here's an example config:
 style: "light"
 # mouse wheel support (TUI-mode only)
 mouse: true
-# use pager to display markdown
+# use pager to display markdown (disables images)
 pager: true
 # at which column should we word wrap?
 width: 80
