@@ -246,6 +246,10 @@ images: true
 imageMaxRows: 20
 # load images referenced by http(s) URLs, disabled to avoid leaking your IP
 loadRemoteImages: false
+# render links as OSC 8 hyperlinks on their text: auto (detect the terminal),
+# always (e.g. inside tmux or screen, which hide the terminal) or never.
+# Also set by --hyperlinks or GLOW_HYPERLINKS.
+hyperlinks: "auto"
 ```
 
 ## Contributing
