@@ -48,6 +48,7 @@ var (
 	images           bool
 	imageMaxRows     int
 	loadRemoteImages bool
+	hyperlinks       string
 
 	// imageProtocol is the graphics protocol detected for the terminal. It
 	// is resolved at most once via imageProtocolForCLI.
@@ -185,6 +186,12 @@ func validateOptions(cmd *cobra.Command) error {
 	images = viper.GetBool("images")
 	imageMaxRows = viper.GetInt("imageMaxRows")
 	loadRemoteImages = viper.GetBool("loadRemoteImages")
+	hyperlinks = viper.GetString("hyperlinks")
+	switch hyperlinks {
+	case utils.HyperlinksAuto, utils.HyperlinksAlways, utils.HyperlinksNever:
+	default:
+		return fmt.Errorf("invalid hyperlinks setting %q: use auto, always or never", hyperlinks)
+	}
 
 	if pager && tui {
 		return errors.New("cannot use both pager and tui")
@@ -323,7 +330,7 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		glamour.WithBaseURL(baseURL),
 		glamour.WithPreservedNewLines(),
 	}
-	if utils.SupportsHyperlinks(os.Environ()) {
+	if utils.HyperlinksEnabled(hyperlinks, os.Environ()) {
 		options = append(options, glamour.WithHyperlinkMode(ansi.HyperlinkModeInline))
 	}
 	if useImages {
@@ -415,6 +422,7 @@ func runTUI(path string, content string) error {
 	cfg.ImageMaxRows = viper.GetInt("imageMaxRows")
 	// The env var is read by env.ParseAs, the config file by Viper.
 	cfg.LoadRemoteImages = cfg.LoadRemoteImages || viper.GetBool("loadRemoteImages")
+	cfg.Hyperlinks = hyperlinks
 
 	// Run Bubble Tea program
 	prog, cleanup := ui.NewProgram(cfg, content)
@@ -475,6 +483,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&images, "images", "", true, "render images when the terminal supports it (kitty or sixel graphics; GLOW_IMAGE_PROTOCOL to override)")
 	rootCmd.Flags().IntVar(&imageMaxRows, "image-max-rows", 20, "maximum number of terminal rows an image may occupy (0 for no limit)")
+	rootCmd.Flags().StringVar(&hyperlinks, "hyperlinks", "auto", "render links as OSC 8 hyperlinks on their text: auto (detect the terminal), always or never (GLOW_HYPERLINKS)")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", false, "enable mouse wheel (TUI-mode only)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
 
@@ -490,6 +499,8 @@ func init() {
 	_ = viper.BindPFlag("all", rootCmd.Flags().Lookup("all"))
 	_ = viper.BindPFlag("images", rootCmd.Flags().Lookup("images"))
 	_ = viper.BindPFlag("imageMaxRows", rootCmd.Flags().Lookup("image-max-rows"))
+	_ = viper.BindPFlag("hyperlinks", rootCmd.Flags().Lookup("hyperlinks"))
+	_ = viper.BindEnv("hyperlinks", "GLOW_HYPERLINKS")
 
 	viper.SetDefault("style", "auto")
 	viper.SetDefault("width", 0)
@@ -497,6 +508,7 @@ func init() {
 	viper.SetDefault("images", true)
 	viper.SetDefault("imageMaxRows", 20)
 	viper.SetDefault("loadRemoteImages", false)
+	viper.SetDefault("hyperlinks", "auto")
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }

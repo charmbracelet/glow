@@ -27,6 +27,9 @@ all: false
 # as fetching them shares your IP address with the image's host. While
 # disabled, remote images render as their URL with a note.
 loadRemoteImages: false
+# render links as OSC 8 hyperlinks on their text: auto (detect the terminal),
+# always (e.g. inside tmux or screen, which hide the terminal) or never
+hyperlinks: "auto"
 `
 
 var configCmd = &cobra.Command{

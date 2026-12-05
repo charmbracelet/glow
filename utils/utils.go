@@ -137,6 +137,33 @@ func styleConfigFromFile(path string) (ansi.StyleConfig, error) {
 	return styleConfig, nil
 }
 
+// Values of the hyperlinks setting.
+const (
+	// HyperlinksAuto uses OSC 8 hyperlinks when SupportsHyperlinks detects a
+	// terminal known to support them.
+	HyperlinksAuto = "auto"
+	// HyperlinksAlways always renders links as OSC 8 hyperlinks on their
+	// text, for terminals the detection cannot see, e.g. inside tmux or
+	// screen, which hide the outer terminal.
+	HyperlinksAlways = "always"
+	// HyperlinksNever always prints the link text followed by its URL.
+	HyperlinksNever = "never"
+)
+
+// HyperlinksEnabled reports whether links should be rendered as OSC 8
+// hyperlinks on their text only, given the hyperlinks setting (auto, always or
+// never) and the environment.
+func HyperlinksEnabled(setting string, env []string) bool {
+	switch setting {
+	case HyperlinksAlways:
+		return true
+	case HyperlinksNever:
+		return false
+	default:
+		return SupportsHyperlinks(env)
+	}
+}
+
 // SupportsHyperlinks reports whether the terminal is known to support OSC 8
 // hyperlinks, based on environment variables.
 func SupportsHyperlinks(env []string) bool {

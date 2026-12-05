@@ -28,6 +28,11 @@ type Config struct {
 	// loaded.
 	LoadRemoteImages bool `env:"GLOW_LOAD_REMOTE_IMAGES" envDefault:"false"`
 
+	// Hyperlinks is the hyperlinks setting: auto, always or never (see
+	// utils.HyperlinksEnabled). Set from the flag, GLOW_HYPERLINKS or the
+	// config file.
+	Hyperlinks string
+
 	// Working directory or file path
 	Path string
 
