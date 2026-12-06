@@ -712,7 +712,11 @@ func glamourRender(m pagerModel, markdown string, loadRemoteImages bool) (string
 	if isCode {
 		out = strings.TrimSpace(out)
 	} else {
-		out = utils.ApplyTextSizing(out)
+		columns := m.viewport.Width()
+		if m.common.cfg.ShowLineNumbers {
+			columns -= lineNumberWidth
+		}
+		out = utils.ApplyTextSizing(out, columns)
 	}
 
 	// trim lines

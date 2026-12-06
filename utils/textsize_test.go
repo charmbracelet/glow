@@ -7,11 +7,17 @@ import (
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func renderPlainAndSized(t *testing.T, markdown string, wordWrap int) (string, string) {
 	t.Helper()
+	plain, marked := renderPlainAndMarked(t, markdown, wordWrap)
+	return plain, ApplyTextSizing(marked, 0)
+}
 
+func renderPlainAndMarked(t *testing.T, markdown string, wordWrap int) (string, string) {
+	t.Helper()
 	cfg := styles.DarkStyleConfig
 	// Headings with a background are not scaled, so drop the dark style's
 	// H1 background to exercise H1 scaling.
@@ -45,7 +51,7 @@ func renderPlainAndSized(t *testing.T, markdown string, wordWrap int) (string, s
 		t.Fatal("rendered output does not contain heading markers")
 	}
 
-	return plain, ApplyTextSizing(marked)
+	return plain, marked
 }
 
 func TestAddHeadingSizeMarkersSkipsBackground(t *testing.T) {
@@ -65,18 +71,18 @@ func TestAddHeadingSizeMarkersSkipsBackground(t *testing.T) {
 
 func TestApplyTextSizingPassthrough(t *testing.T) {
 	in := "hello \x1b[1mworld\x1b[0m"
-	if got := ApplyTextSizing(in); got != in {
+	if got := ApplyTextSizing(in, 80); got != in {
 		t.Errorf("expected output unchanged, got %q", got)
 	}
 }
 
 func TestApplyTextSizingMalformedMarker(t *testing.T) {
 	in := "a" + markerPrefix // truncated marker at end of string
-	if got := ApplyTextSizing(in); got != in {
+	if got := ApplyTextSizing(in, 80); got != in {
 		t.Errorf("expected malformed marker preserved verbatim, got %q", got)
 	}
 	in = "a" + markerPrefix + "x" // non-digit level
-	if got := ApplyTextSizing(in); got != in {
+	if got := ApplyTextSizing(in, 80); got != in {
 		t.Errorf("expected malformed marker preserved verbatim, got %q", got)
 	}
 }
@@ -186,7 +192,7 @@ func TestGlamourStyleTextSizing(t *testing.T) {
 	if !strings.Contains(out, markerOpen(2)) {
 		t.Errorf("expected H2 markers when enabled, got %q", out)
 	}
-	sized := ApplyTextSizing(out)
+	sized := ApplyTextSizing(out, 80)
 	if strings.Contains(sized, "\x1b]66;s=3;") {
 		t.Errorf("expected no 3x scaling for H1, got %q", sized)
 	}
@@ -219,4 +225,52 @@ func lineIndex(t *testing.T, lines []string, substr string) int {
 	}
 	t.Fatalf("no line contains %q", substr)
 	return -1
+}
+
+func TestApplyTextSizingFitsColumns(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		level, columns      int
+		before, span, after string
+		wantSized           bool
+	}{
+		{name: "exact fit with margins", level: 1, columns: 7, before: " ", span: "ab", after: " ", wantSized: true},
+		{name: "overflow with margins", level: 1, columns: 6, before: " ", span: "ab", after: " "},
+		{name: "fractional chunks round separately", level: 3, columns: 7, span: "abcde"},
+		{name: "fractional chunks exact fit", level: 3, columns: 8, span: "abcde", wantSized: true},
+		{name: "styled wide characters", level: 2, columns: 7, span: "\x1b[1m中文\x1b[0m"},
+		{name: "overflow on continuation", level: 2, columns: 8, span: "hi\n wide"},
+		{name: "wrapped heading fits", level: 2, columns: 9, span: "hi\n wide", wantSized: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.before + markerOpen(tc.level) + tc.span + markerClose + tc.after + "\nbody\n"
+			got := ApplyTextSizing(in, tc.columns)
+			if tc.wantSized {
+				if !strings.Contains(got, "\x1b]66;") {
+					t.Fatalf("heading was not scaled: %q", got)
+				}
+				return
+			}
+			want := tc.before + tc.span + tc.after + "\nbody\n"
+			if got != want {
+				t.Errorf("overflow: got %q, want normal heading %q", got, want)
+			}
+		})
+	}
+}
+
+func TestApplyTextSizingLongRenderedHeading(t *testing.T) {
+	const columns = 80
+	heading := "A third-level title that is long enough to wrap past the configured eighty column width as well"
+	_, marked := renderPlainAndMarked(t, "### "+heading+"\n\n### short\n\nparagraph\n", columns)
+	got := ApplyTextSizing(marked, columns)
+	long, short, found := strings.Cut(got, "\x1b]66;s=2:n=3:d=4:w=3;shor")
+	if !found || !strings.Contains(short, "paragraph") {
+		t.Fatalf("short heading was not scaled or following text was lost: %q", got)
+	}
+	plain := ansi.Strip(long)
+	if strings.Contains(long, "\x1b]66;") || !strings.Contains(plain, "A third-level title") ||
+		!strings.Contains(plain, "width as well") {
+		t.Fatalf("long heading should remain readable at normal size: %q", plain)
+	}
 }
