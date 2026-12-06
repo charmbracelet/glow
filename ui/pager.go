@@ -425,8 +425,14 @@ func (m pagerModel) View() string {
 	// size message. The status bar would then end up at the top of the screen,
 	// and the lines it doesn't cover would keep the previous frame on screen.
 	// Fill the gap so the bar always stays at the bottom.
+	contentHeight := m.common.height - statusBarHeight
+	var help string
+	if m.showHelp {
+		help = m.helpView()
+		contentHeight -= strings.Count(help, "\n") + 1
+	}
 	content := m.viewport.View()
-	if missing := m.common.height - statusBarHeight - (strings.Count(content, "\n") + 1); m.common.height > 0 && missing > 0 {
+	if missing := contentHeight - (strings.Count(content, "\n") + 1); missing > 0 {
 		content += strings.Repeat("\n", missing)
 	}
 	fmt.Fprint(&b, content+"\n")
@@ -435,7 +441,7 @@ func (m pagerModel) View() string {
 	m.statusBarView(&b)
 
 	if m.showHelp {
-		fmt.Fprint(&b, "\n"+m.helpView())
+		fmt.Fprint(&b, "\n"+help)
 	}
 
 	return b.String()
