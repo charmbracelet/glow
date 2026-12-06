@@ -355,7 +355,11 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		return fmt.Errorf("unable to render markdown: %w", err)
 	}
 
-	out = utils.ApplyTextSizing(out)
+	columns := int(width) //nolint:gosec
+	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
+		columns = w
+	}
+	out = utils.ApplyTextSizing(out, columns)
 
 	// display
 	switch {

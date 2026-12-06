@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"charm.land/glamour/v2/ansi"
+	termansi "github.com/charmbracelet/x/ansi"
 	"github.com/muesli/cancelreader"
 	"github.com/rivo/uniseg"
 	"golang.org/x/term"
@@ -170,8 +171,9 @@ func headingRows(level int) int {
 // AddHeadingSizeMarkers with kitty text sizing (OSC 66) sequences: level 1
 // headings are scaled 3x, level 2 headings 2x, and level 3 headings 1.5x via
 // fractional scaling with a tight width so glyphs keep their natural width.
-// Output without markers is returned unchanged.
-func ApplyTextSizing(s string) string {
+// A heading stays at normal size if scaling would exceed the available columns.
+// A nonpositive column count disables the fit check.
+func ApplyTextSizing(s string, columns int) string {
 	if !strings.Contains(s, markerPrefix) {
 		return s
 	}
@@ -184,7 +186,8 @@ func ApplyTextSizing(s string) string {
 			b.WriteString(s)
 			break
 		}
-		b.WriteString(s[:i])
+		prefix := s[:i]
+		b.WriteString(prefix)
 		s = s[i:]
 
 		level := markerLevel(s)
@@ -203,21 +206,36 @@ func ApplyTextSizing(s string) string {
 			b.WriteString(s)
 			break
 		}
-		writeSizedSpan(&b, level, s[:end])
+		span := s[:end]
 		s = s[end+len(markerClose):]
-		b.WriteString(strings.Repeat("\n", headingRows(level)-1))
+		before := prefix[strings.LastIndexByte(prefix, '\n')+1:]
+
+		var sized strings.Builder
+		if writeSizedSpan(&sized, level, span, columns, termansi.StringWidth(before)) {
+			b.WriteString(sized.String())
+			b.WriteString(strings.Repeat("\n", headingRows(level)-1))
+		} else {
+			b.WriteString(span)
+		}
 	}
 	return b.String()
 }
 
-func writeSizedSpan(b *strings.Builder, level int, span string) {
+func writeSizedSpan(b *strings.Builder, level int, span string, columns, before int) bool {
 	lines := strings.Split(span, "\n")
 	for i, ln := range lines {
 		if i > 0 {
 			b.WriteString(strings.Repeat("\n", headingRows(level)))
 		}
-		writeSizedLine(b, level, ln, i > 0)
+		width := writeSizedLine(b, level, ln, i > 0)
+		if i == 0 {
+			width += before
+		}
+		if columns > 0 && width > columns {
+			return false
+		}
 	}
+	return true
 }
 
 type segment struct {
@@ -225,7 +243,7 @@ type segment struct {
 	value  string
 }
 
-func writeSizedLine(b *strings.Builder, level int, ln string, continuation bool) {
+func writeSizedLine(b *strings.Builder, level int, ln string, continuation bool) int {
 	var segs []segment
 	for len(ln) > 0 {
 		i := strings.IndexByte(ln, '\x1b')
@@ -253,23 +271,23 @@ func writeSizedLine(b *strings.Builder, level int, ln string, continuation bool)
 		}
 	}
 
+	width := 0
 	for i, sg := range segs {
-		if sg.escape || firstContent < 0 {
+		if sg.escape {
 			b.WriteString(sg.value)
 			continue
 		}
 		text := sg.value
-		switch {
-		case i < firstContent && continuation:
+		if firstContent < 0 || (i < firstContent && continuation) || i > lastContent {
 			b.WriteString(text)
-			continue
-		case i > lastContent:
-			b.WriteString(text)
+			width += termansi.StringWidth(text)
 			continue
 		}
 		if i == firstContent && continuation {
 			trimmed := strings.TrimLeft(text, " \t")
-			b.WriteString(text[:len(text)-len(trimmed)])
+			pad := text[:len(text)-len(trimmed)]
+			b.WriteString(pad)
+			width += termansi.StringWidth(pad)
 			text = trimmed
 		}
 		var trail string
@@ -279,10 +297,12 @@ func writeSizedLine(b *strings.Builder, level int, ln string, continuation bool)
 			text = trimmed
 		}
 		if text != "" {
-			b.WriteString(sizedChunk(level, text))
+			width += writeSizedChunk(b, level, text)
 		}
 		b.WriteString(trail)
+		width += termansi.StringWidth(trail)
 	}
+	return width
 }
 
 func scanEscape(s string) string {
@@ -319,7 +339,7 @@ func scanEscape(s string) string {
 	}
 }
 
-func sizedChunk(level int, text string) string {
+func writeSizedChunk(b *strings.Builder, level int, text string) int {
 	text = strings.Map(func(r rune) rune {
 		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
 			return -1
@@ -327,46 +347,47 @@ func sizedChunk(level int, text string) string {
 		return r
 	}, text)
 	if text == "" {
-		return ""
+		return 0
 	}
 	switch level {
 	case 1:
-		return osc66Chunks("s=3", text)
+		osc66Chunks(b, "s=3", text)
+		return 3 * uniseg.StringWidth(text)
 	case 2:
-		return osc66Chunks("s=2", text)
+		osc66Chunks(b, "s=2", text)
+		return 2 * uniseg.StringWidth(text)
 	default:
-		return osc66TightChunks(text)
+		return osc66TightChunks(b, text)
 	}
 }
 
-func osc66Chunks(meta, text string) string {
-	var b strings.Builder
+func osc66Chunks(b *strings.Builder, meta, text string) {
 	var chunk strings.Builder
 	g := uniseg.NewGraphemes(text)
 	for g.Next() {
 		cluster := g.Str()
 		if chunk.Len() > 0 && chunk.Len()+len(cluster) > osc66MaxPayload {
-			writeOSC66(&b, meta, chunk.String())
+			writeOSC66(b, meta, chunk.String())
 			chunk.Reset()
 		}
 		chunk.WriteString(cluster)
 	}
 	if chunk.Len() > 0 {
-		writeOSC66(&b, meta, chunk.String())
+		writeOSC66(b, meta, chunk.String())
 	}
-	return b.String()
 }
 
-func osc66TightChunks(text string) string {
-	var b strings.Builder
+func osc66TightChunks(b *strings.Builder, text string) int {
 	var chunk strings.Builder
-	width := 0
+	width, columns := 0, 0
 	flush := func() {
 		if chunk.Len() == 0 {
 			return
 		}
 		w := (width*3 + 3) / 4
-		writeOSC66(&b, fmt.Sprintf("s=2:n=3:d=4:w=%d", w), chunk.String())
+		writeOSC66(b, fmt.Sprintf("s=2:n=3:d=4:w=%d", w), chunk.String())
+		// The terminal advances by s*w cells, even for fractional glyph scaling.
+		columns += 2 * w
 		chunk.Reset()
 		width = 0
 	}
@@ -381,7 +402,7 @@ func osc66TightChunks(text string) string {
 		width += cw
 	}
 	flush()
-	return b.String()
+	return columns
 }
 
 func writeOSC66(b *strings.Builder, meta, text string) {
