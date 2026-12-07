@@ -110,7 +110,9 @@ Or just install it with `go`:
 go install charm.land/glow/v3@latest
 ```
 
-### Build (requires Go 1.21+)
+### Build from source
+
+Use a Go toolchain that meets the minimum version declared in [go.mod](go.mod).
 
 ```bash
 git clone https://github.com/charmbracelet/glow.git
