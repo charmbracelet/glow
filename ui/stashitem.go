@@ -6,7 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/log"
-	"github.com/muesli/reflow/truncate"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sahilm/fuzzy"
 )
 
@@ -17,9 +17,9 @@ const (
 
 func stashItemView(b *strings.Builder, m stashModel, index int, md *markdown) {
 	var (
-		truncateTo  = uint(m.common.width - stashViewHorizontalPadding*2) //nolint:gosec
+		truncateTo  = m.common.width - stashViewHorizontalPadding*2
 		gutter      string
-		title       = truncate.StringWithTail(md.Note, truncateTo, ellipsis)
+		title       = stashItemTitle(md.Note, truncateTo)
 		date        = md.relativeTime()
 		editedBy    = ""
 		hasEditedBy = false
@@ -88,6 +88,29 @@ func stashItemView(b *strings.Builder, m stashModel, index int, md *markdown) {
 	if hasEditedBy {
 		fmt.Fprintf(b, " %s", editedBy)
 	}
+}
+
+// Keep the filename visible when a path is wider than the file picker.
+func stashItemTitle(path string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	size := ansi.StringWidth(path)
+	if size <= width {
+		return path
+	}
+	markerWidth := ansi.StringWidth(ellipsis)
+	if width <= markerWidth {
+		return ansi.Truncate(ellipsis, width, "")
+	}
+	cut := size - width + markerWidth
+	title := ansi.TruncateLeft(path, cut, ellipsis)
+	// TruncateLeft can keep the grapheme that straddles the cut.
+	for overflow := ansi.StringWidth(title) - width; overflow > 0; overflow = ansi.StringWidth(title) - width {
+		cut += overflow
+		title = ansi.TruncateLeft(path, cut, ellipsis)
+	}
+	return title
 }
 
 func styleFilteredText(haystack, needles string, defaultStyle, matchedStyle lipgloss.Style) string {
