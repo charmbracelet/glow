@@ -445,6 +445,30 @@ func TestPagerRemoteImagesLoading(t *testing.T) {
 	}
 }
 
+func TestStashResizePreservesSelectedDocument(t *testing.T) {
+	common := commonModel{styles: newStyles(true)}
+	stash := newStashModel(&common)
+	for range 30 {
+		stash.markdowns = append(stash.markdowns, &markdown{})
+	}
+	stash.setSize(80, 24)
+	const selected = 8
+	for range selected {
+		stash.moveCursorDown()
+	}
+	want := stash.markdowns[selected]
+	if stash.selectedMarkdown() != want {
+		t.Fatalf("test setup selected document %d, want %d", stash.markdownIndex(), selected)
+	}
+
+	for _, height := range []int{15, 42} {
+		stash.setSize(80, height)
+		if stash.selectedMarkdown() != want {
+			t.Fatalf("after resizing to %d rows, selected document %d, want %d", height, stash.markdownIndex(), selected)
+		}
+	}
+}
+
 // TestViewsFillScreen checks that the views shown between documents (loading,
 // error) and the pager before it has been sized fill the terminal height.
 // Views that don't cover the whole screen leave whatever the previous frame
