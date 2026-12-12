@@ -68,7 +68,7 @@ func TestGlamourRenderPrintsTableLinksWithoutWidthLimit(t *testing.T) {
 	m.currentDocument = markdown{Note: "test.md"}
 	m.setSize(80, 24)
 
-	out, err := glamourRender(m, md)
+	out, _, err := glamourRender(m, md, false)
 	if err != nil {
 		t.Fatal(err)
 	}
