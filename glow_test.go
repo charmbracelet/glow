@@ -30,6 +30,12 @@ func TestGlowFlags(t *testing.T) {
 				return width == 40
 			},
 		},
+		{
+			args: []string{"--hyperlinks", "always"},
+			check: func() bool {
+				return hyperlinks == "always"
+			},
+		},
 	}
 
 	for _, v := range tt {
