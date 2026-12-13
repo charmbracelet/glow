@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"charm.land/glamour/v2"
@@ -140,7 +141,7 @@ func styleConfigFromFile(path string) (ansi.StyleConfig, error) {
 // Values of the hyperlinks setting.
 const (
 	// HyperlinksAuto uses OSC 8 hyperlinks when SupportsHyperlinks detects a
-	// terminal known to support them.
+	// terminal known to support them, or when FORCE_HYPERLINK asks for them.
 	HyperlinksAuto = "auto"
 	// HyperlinksAlways always renders links as OSC 8 hyperlinks on their
 	// text, for terminals the detection cannot see, e.g. inside tmux or
@@ -166,14 +167,27 @@ func HyperlinksEnabled(setting string, env []string) bool {
 
 // SupportsHyperlinks reports whether the terminal is known to support OSC 8
 // hyperlinks, based on environment variables.
+//
+// FORCE_HYPERLINK, when set, overrides the detection as in the
+// supports-hyperlinks npm package: 0 disables hyperlinks, any other value
+// (including empty) enables them.
 func SupportsHyperlinks(env []string) bool {
-	get := func(key string) string {
+	lookup := func(key string) (string, bool) {
 		for _, e := range env {
 			if k, v, ok := strings.Cut(e, "="); ok && k == key {
-				return v
+				return v, true
 			}
 		}
-		return ""
+		return "", false
+	}
+	get := func(key string) string {
+		v, _ := lookup(key)
+		return v
+	}
+
+	if v, ok := lookup("FORCE_HYPERLINK"); ok {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		return err != nil || n != 0
 	}
 
 	// Explicit opt-out.

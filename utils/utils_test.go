@@ -17,6 +17,13 @@ func TestHyperlinksEnabled(t *testing.T) {
 		{HyperlinksAlways, apple, true},
 		{HyperlinksNever, kitty, false}, // forced off
 		{"", kitty, true},               // unset behaves as auto
+		// FORCE_HYPERLINK (supports-hyperlinks convention) overrides detection in auto only.
+		{HyperlinksAuto, append(tmux, "FORCE_HYPERLINK=1"), true},
+		{HyperlinksAuto, append(kitty, "FORCE_HYPERLINK=0"), false},
+		{HyperlinksAuto, append(tmux, "FORCE_HYPERLINK="), true},
+		{HyperlinksAuto, append(apple, "FORCE_HYPERLINK=1"), true},
+		{HyperlinksNever, append(kitty, "FORCE_HYPERLINK=1"), false},
+		{HyperlinksAlways, append(tmux, "FORCE_HYPERLINK=0"), true},
 	} {
 		if got := HyperlinksEnabled(tc.setting, tc.env); got != tc.want {
 			t.Errorf("HyperlinksEnabled(%q, %v) = %v, want %v", tc.setting, tc.env, got, tc.want)

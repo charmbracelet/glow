@@ -483,7 +483,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&images, "images", "", true, "render images when the terminal supports it (kitty or sixel graphics; GLOW_IMAGE_PROTOCOL to override)")
 	rootCmd.Flags().IntVar(&imageMaxRows, "image-max-rows", 20, "maximum number of terminal rows an image may occupy (0 for no limit)")
-	rootCmd.Flags().StringVar(&hyperlinks, "hyperlinks", "auto", "render links as OSC 8 hyperlinks on their text: auto (detect the terminal), always or never (GLOW_HYPERLINKS)")
+	rootCmd.Flags().StringVar(&hyperlinks, "hyperlinks", "auto", "render links as OSC 8 hyperlinks on their text: auto (detect the terminal, or follow FORCE_HYPERLINK=1/0), always or never (GLOW_HYPERLINKS)")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", false, "enable mouse wheel (TUI-mode only)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
 
