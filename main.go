@@ -173,6 +173,10 @@ func validateStyle(style string) error {
 	return nil
 }
 
+var isStdoutTerminal = func() bool {
+	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
 func validateOptions(cmd *cobra.Command) error {
 	// grab config values from Viper
 	width = viper.GetUint("width")
@@ -186,6 +190,12 @@ func validateOptions(cmd *cobra.Command) error {
 	imageMaxRows = viper.GetInt("imageMaxRows")
 	loadRemoteImages = viper.GetBool("loadRemoteImages")
 
+	// An explicit pager flag overrides a configured TUI default, but not an
+	// explicit TUI flag.
+	if pager && cmd.Flags().Changed("pager") && !cmd.Flags().Changed("tui") {
+		tui = false
+	}
+
 	if pager && tui {
 		return errors.New("cannot use both pager and tui")
 	}
@@ -196,11 +206,17 @@ func validateOptions(cmd *cobra.Command) error {
 		return err
 	}
 
-	isTerminal := term.IsTerminal(int(os.Stdout.Fd()))
+	isTerminal := isStdoutTerminal()
 	// We want to use a special no-TTY style, when stdout is not a terminal
 	// and there was no specific style passed by arg
 	if !isTerminal && !cmd.Flags().Changed("style") {
 		style = "notty"
+	}
+
+	// Fall back to direct CLI output when stdout is not a terminal unless TUI
+	// mode was explicitly requested on the command line.
+	if !isTerminal && !cmd.Flags().Changed("tui") {
+		tui = false
 	}
 
 	// Detect terminal width
