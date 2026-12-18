@@ -68,6 +68,16 @@ var (
 			return nil, cobra.ShellCompDirectiveDefault
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			// The config editor can create an explicit file that does not exist yet.
+			if cmd != configCmd && cmd.Flags().Changed("config") {
+				if configFile == "" {
+					return errors.New("--config requires a file path")
+				}
+				viper.SetConfigFile(configFile)
+				if err := viper.ReadInConfig(); err != nil {
+					return fmt.Errorf("unable to read config file %q: %w", configFile, err)
+				}
+			}
 			return validateOptions(cmd)
 		},
 		RunE: execute,
