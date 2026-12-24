@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestGlamourRenderTextSizing(t *testing.T) {
 	m.currentDocument = markdown{Note: "test.md"}
 	m.setSize(80, 24)
 
-	out, err := glamourRender(m, "# Hello\n\n## World\n")
+	out, _, err := glamourRender(m, "# Hello\n\n## World\n", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +240,10 @@ func TestContentRenderedMsgReappliesActiveSearchAfterReload(t *testing.T) {
 	m.searchInput.SetValue("hello")
 	m.confirmSearch()
 
-	updated, _ := m.update(contentRenderedMsg("hello again\nhello once more\n"))
+	updated, _ := m.update(contentRenderedMsg{
+		content: "hello again\nhello once more\n",
+		width:   m.viewport.Width(),
+	})
 
 	if !updated.searching {
 		t.Fatal("expected the search to remain active after the reload re-renders")
@@ -370,7 +374,7 @@ func TestSearchHighlightsAreVisibleInRealGlamourRenderedContent(t *testing.T) {
 	md := "Some padding text so the target word is not at the very start of the document.\n\n" +
 		"Here is the special target word we will search for.\n"
 
-	rendered, err := glamourRender(m, md)
+	rendered, _, err := glamourRender(m, md, false)
 	if err != nil {
 		t.Fatalf("glamourRender: %v", err)
 	}
@@ -445,7 +449,7 @@ func TestSearchFindsAndHighlightsTextSizedHeading(t *testing.T) {
 	m.setSize(80, 24)
 	m.currentDocument = markdown{Note: "test.md"}
 
-	rendered, err := glamourRender(m, "## Installation\n\nSome body text.\n")
+	rendered, _, err := glamourRender(m, "## Installation\n\nSome body text.\n", false)
 	if err != nil {
 		t.Fatalf("glamourRender: %v", err)
 	}
@@ -500,7 +504,7 @@ func TestHeadingStylePreservedAfterHighlightedMatch(t *testing.T) {
 	m.setSize(80, 24)
 	m.currentDocument = markdown{Note: "test.md"}
 
-	rendered, err := glamourRender(m, "## Hello world heading\n")
+	rendered, _, err := glamourRender(m, "## Hello world heading\n", false)
 	if err != nil {
 		t.Fatalf("glamourRender: %v", err)
 	}
@@ -544,7 +548,7 @@ func TestSearchIgnoresLineNumberGutterDigits(t *testing.T) {
 		md += fmt.Sprintf("line number %d here\n", i)
 	}
 
-	rendered, err := glamourRender(m, md)
+	rendered, _, err := glamourRender(m, md, false)
 	if err != nil {
 		t.Fatalf("glamourRender: %v", err)
 	}
@@ -584,7 +588,7 @@ func TestSearchIgnoresGutterDigitsAfterStyleChanges(t *testing.T) {
 	for i := 1; i <= 20; i++ {
 		md += fmt.Sprintf("line number %d here\n", i)
 	}
-	rendered, err := glamourRender(m, md)
+	rendered, _, err := glamourRender(m, md, false)
 	if err != nil {
 		t.Fatalf("glamourRender: %v", err)
 	}
@@ -621,7 +625,7 @@ func TestSearchFindsGutterLikeDigitsInPlainMarkdown(t *testing.T) {
 	m.setSize(80, 24)
 	m.currentDocument = markdown{Note: "test.md"} // markdown, no gutter
 
-	rendered, err := glamourRender(m, "See line 12 for details.\n")
+	rendered, _, err := glamourRender(m, "See line 12 for details.\n", false)
 	if err != nil {
 		t.Fatalf("glamourRender: %v", err)
 	}
@@ -736,5 +740,35 @@ func TestStatusBarTruncatesLongSearchQuery(t *testing.T) {
 	}
 	if !strings.Contains(bar, "1 match") {
 		t.Fatalf("expected the match count to still be visible alongside the truncated query, got: %q", bar)
+	}
+}
+
+// The remote images of a document come in a second render, after its text:
+// a search made in between must stay, on the new content.
+func TestSearchSurvivesRemoteImages(t *testing.T) {
+	m := newPagerModel(&commonModel{styles: newStyles(true)})
+	m.setSize(80, 24)
+	m.setContent("hello\nworld\n")
+	if !m.runSearch("world") {
+		t.Fatal("expected a match")
+	}
+	m.remoteImagesLoading = true
+	m, _ = m.update(remoteImagesLoadedMsg{content: "hello\n\n\nimage\n\n\nworld\n", token: m.remoteImagesPass})
+	if !m.searching || len(m.searchMatches) != 1 || m.searchMatches[0].line != 6 {
+		t.Fatalf("expected the match to move to line 6, got searching=%v matches=%v", m.searching, m.searchMatches)
+	}
+}
+
+// A remote image failing to load shows a status message: it must not close
+// the search prompt being typed in.
+func TestSearchPromptSurvivesRemoteImageError(t *testing.T) {
+	m := newPagerModel(&commonModel{styles: newStyles(true)})
+	m.setSize(80, 24)
+	m.setContent("hello\nworld\n")
+	m.startSearch()
+	m.remoteImagesLoading = true
+	m, _ = m.update(errMsg{errors.New("no such host")})
+	if m.state != pagerStateSearch {
+		t.Fatalf("expected the search prompt to stay open, got state %v", m.state)
 	}
 }
