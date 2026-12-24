@@ -772,3 +772,36 @@ func TestSearchPromptSurvivesRemoteImageError(t *testing.T) {
 		t.Fatalf("expected the search prompt to stay open, got state %v", m.state)
 	}
 }
+
+// Re-rendering the document (e.g. on terminal resize or when remote images
+// finish loading) must keep the selected match index when the match count
+// hasn't changed, rather than snapping back to the first visible match.
+func TestReapplySearchPreservesSelectedIndexWhenCountUnchanged(t *testing.T) {
+	m := newTestPagerModel()
+	m.setContent("match 1\nmatch 2\nmatch 3\nmatch 4\nmatch 5\n")
+	if !m.runSearch("match") {
+		t.Fatal("expected matches")
+	}
+	// Advance from 0 to 3 (4/5), while YOffset stays 0.
+	m.nextMatch()
+	m.nextMatch()
+	m.nextMatch()
+	if m.searchIndex != 3 {
+		t.Fatalf("expected searchIndex 3 before re-render, got %d", m.searchIndex)
+	}
+
+	// Simulate a re-render (e.g. wrap on resize) with the same 5 matches on
+	// different line numbers.
+	m.setContent("match 1\n\nmatch 2\n\nmatch 3\n\nmatch 4\n\nmatch 5\n")
+	if m.searchIndex != 3 {
+		t.Fatalf("expected searchIndex to stay 3 after re-render, got %d", m.searchIndex)
+	}
+
+	// If the match count changes (e.g. after an edit), fall back to the
+	// nearest match to the current viewport offset.
+	m.viewport.SetYOffset(0)
+	m.setContent("match 1\nmatch 2\n")
+	if m.searchIndex != 0 {
+		t.Fatalf("expected searchIndex to fall back to 0 when match count changes, got %d", m.searchIndex)
+	}
+}

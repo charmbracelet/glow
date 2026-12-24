@@ -355,6 +355,17 @@ func (m *pagerModel) confirmSearch() tea.Cmd {
 // search state is left cleared and the viewport shows the plain (unhighlighted)
 // rendered content.
 func (m *pagerModel) runSearch(query string) bool {
+	return m.runSearchWithOptions(query, false)
+}
+
+// runSearchWithOptions is the shared implementation for runSearch and
+// reapplySearch. When preserveIndex is true and the match count hasn't
+// changed, it keeps the previously selected match index rather than jumping
+// back to the first match at or below YOffset.
+func (m *pagerModel) runSearchWithOptions(query string, preserveIndex bool) bool {
+	prevIndex := m.searchIndex
+	prevCount := len(m.searchMatches)
+
 	content := m.renderedContent
 	if m.hasLineNumberGutter() {
 		content = blankLineNumberGutter(content)
@@ -371,7 +382,11 @@ func (m *pagerModel) runSearch(query string) bool {
 
 	m.searchQuery = query
 	m.searchMatches = matches
-	m.searchIndex = nearestMatchIndex(matches, m.viewport.YOffset())
+	if preserveIndex && len(matches) == prevCount && prevIndex >= 0 && prevIndex < len(matches) {
+		m.searchIndex = prevIndex
+	} else {
+		m.searchIndex = nearestMatchIndex(matches, m.viewport.YOffset())
+	}
 	m.searching = true
 	m.applyHighlights()
 	return true
@@ -471,15 +486,17 @@ func (m *pagerModel) clearSearch() {
 
 // reapplySearch re-runs the active search against the current pristine
 // rendered content and re-bakes highlights. Used after the document is
-// re-rendered (e.g. on terminal resize), since previously computed match
-// coordinates don't apply to the new render. If the query no longer matches
-// anything, the search is silently dropped (no status message — this is a
-// side effect of resizing, not a user-initiated search).
+// re-rendered (e.g. on terminal resize, reload, or async image load), since
+// previously computed match coordinates don't apply to the new render. When
+// the number of matches is unchanged, the selected match index is preserved
+// so resizing doesn't snap selection back to the first visible match. If the
+// query no longer matches anything, the search is silently dropped (no status
+// message — this is a side effect of re-rendering, not a user-initiated search).
 func (m *pagerModel) reapplySearch() {
 	if !m.searching {
 		return
 	}
-	m.runSearch(m.searchQuery)
+	m.runSearchWithOptions(m.searchQuery, true)
 }
 
 // nextMatch selects the next search match, if a search is active.
