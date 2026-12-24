@@ -481,6 +481,34 @@ func TestViewsFillScreen(t *testing.T) {
 	check("pager", pager.View())
 }
 
+// TestStashLoadErrorLeavesLoadingState checks that a failed document load
+// reports the error and leaves the loading state, rather than leaving the
+// "Loading document..." spinner on screen forever.
+func TestStashLoadErrorLeavesLoadingState(t *testing.T) {
+	common := commonModel{cfg: Config{}, styles: newStyles(true), width: 80, height: 24}
+	m := newStashModel(&common)
+	m.setSize(80, 24)
+	m.loaded = true
+
+	m.viewState = stashStateLoadingDocument
+	m, _ = m.update(errMsg{err: errors.New("open secret.md: permission denied")})
+	if m.viewState != stashStateShowingError {
+		t.Errorf("expected the error view, got view state %v", m.viewState)
+	}
+	if strings.Contains(m.view(), "Loading document") {
+		t.Error("expected the loading indicator to be gone")
+	}
+	if !strings.Contains(m.view(), "permission denied") {
+		t.Errorf("expected the error to be reported, got: %q", m.view())
+	}
+
+	// Any key returns to the document listing.
+	m, _ = m.update(tea.KeyPressMsg{Code: 'x'})
+	if m.viewState != stashStateReady {
+		t.Errorf("expected to return to the listing, got view state %v", m.viewState)
+	}
+}
+
 // TestPagerRemoteImagesLoadError checks that a failed loading pass clears the
 // loading indicator and reports the error, rather than leaving the indicator
 // in the status bar forever.
