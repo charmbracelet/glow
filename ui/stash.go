@@ -404,6 +404,11 @@ func (m stashModel) update(msg tea.Msg) (stashModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case errMsg:
 		m.err = msg
+		// If the error came from loading a document, leave the loading state
+		// so the error is shown instead of a spinner that never stops.
+		if m.viewState == stashStateLoadingDocument {
+			m.viewState = stashStateShowingError
+		}
 
 	case localFileSearchFinished:
 		// We're finished searching for local files
