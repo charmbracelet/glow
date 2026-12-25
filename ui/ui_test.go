@@ -21,6 +21,56 @@ import (
 	"charm.land/glamour/v2/ansi"
 )
 
+// TestStripAbsolutePath checks that local documents get display names
+// relative to the working directory, including dangling symlinks, which
+// filepath.EvalSymlinks cannot resolve.
+func TestStripAbsolutePath(t *testing.T) {
+	dir := t.TempDir()
+
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(sub, "file.md")
+	if err := os.WriteFile(nested, []byte("# Nested\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target.md")
+	if err := os.WriteFile(target, []byte("# Target\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks not supported: %v", err)
+	}
+	missing := filepath.Join(dir, "missing.md")
+	dangling := filepath.Join(dir, "ghost.md")
+	if err := os.Symlink(missing, dangling); err != nil {
+		t.Fatal(err)
+	}
+	danglingNested := filepath.Join(sub, "ghost.md")
+	if err := os.Symlink(missing, danglingNested); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"normal nested file", nested, filepath.Join("sub", "file.md")},
+		{"symlink to file", link, "target.md"},
+		{"dangling symlink", dangling, "ghost.md"},
+		{"dangling symlink in subdirectory", danglingNested, filepath.Join("sub", "ghost.md")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripAbsolutePath(tc.path, dir); got != tc.want {
+				t.Errorf("stripAbsolutePath(%q, %q) = %q, want %q", tc.path, dir, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewModelLoadsDocumentBody(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.md")
