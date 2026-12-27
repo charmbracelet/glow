@@ -501,6 +501,47 @@ func init() {
 	rootCmd.AddCommand(configCmd, manCmd)
 }
 
+// setupConfig configures v to read glow's config file from dirs and creates
+// the default config file when none exists. A freshly created config file is
+// read back so the current invocation uses the same settings as later runs.
+func setupConfig(v *viper.Viper, dirs []string) error {
+	for _, dir := range dirs {
+		v.AddConfigPath(dir)
+	}
+
+	v.SetConfigName("glow")
+	v.SetConfigType("yaml")
+	v.SetEnvPrefix("glow")
+	v.AutomaticEnv()
+
+	if err := v.ReadInConfig(); err != nil {
+		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+			log.Warn("Could not parse configuration file", "err", err)
+		}
+	}
+
+	if used := v.ConfigFileUsed(); used != "" {
+		log.Debug("Using configuration file", "path", used)
+		return nil
+	}
+
+	configFile = filepath.Join(dirs[0], "glow.yml")
+	if err := ensureConfigFile(); err != nil {
+		return fmt.Errorf("could not create default configuration: %w", err)
+	}
+
+	if err := v.ReadInConfig(); err != nil {
+		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+			log.Warn("Could not parse configuration file", "err", err)
+		}
+	}
+
+	if used := v.ConfigFileUsed(); used != "" {
+		log.Debug("Using configuration file", "path", used)
+	}
+	return nil
+}
+
 func tryLoadConfigFromDefaultPlaces() {
 	scope := gap.NewScope(gap.User, "glow")
 	dirs, err := scope.ConfigDirs()
@@ -517,30 +558,7 @@ func tryLoadConfigFromDefaultPlaces() {
 		dirs = append([]string{c}, dirs...)
 	}
 
-	for _, v := range dirs {
-		viper.AddConfigPath(v)
-	}
-
-	viper.SetConfigName("glow")
-	viper.SetConfigType("yaml")
-	viper.SetEnvPrefix("glow")
-	viper.AutomaticEnv()
-
-	if err := viper.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			log.Warn("Could not parse configuration file", "err", err)
-		}
-	}
-
-	if used := viper.ConfigFileUsed(); used != "" {
-		log.Debug("Using configuration file", "path", viper.ConfigFileUsed())
-		return
-	}
-
-	if viper.ConfigFileUsed() == "" {
-		configFile = filepath.Join(dirs[0], "glow.yml")
-	}
-	if err := ensureConfigFile(); err != nil {
+	if err := setupConfig(viper.GetViper(), dirs); err != nil {
 		log.Error("Could not create default configuration", "error", err)
 	}
 }
