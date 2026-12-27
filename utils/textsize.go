@@ -59,6 +59,13 @@ func detectTextSizing() bool {
 
 var cprPattern = regexp.MustCompile(`\x1b\[(\d+);(\d+)R`)
 
+// textSizingProbe draws a space with an explicit width of two cells and then
+// one at double scale, requesting the cursor position before, between and
+// after. Terminals may implement only the width part of the protocol (foot
+// does), and headings need scaling, so both have to be checked. See
+// https://sw.kovidgoyal.net/kitty/text-sizing-protocol/#detecting-if-the-terminal-supports-this-protocol
+const textSizingProbe = "\r\x1b[6n\x1b]66;w=2; \a\x1b[6n\x1b]66;s=2; \a\x1b[6n\r"
+
 func probeTextSizing() (supported, decisive bool) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
@@ -79,13 +86,20 @@ func probeTextSizing() (supported, decisive bool) {
 	}
 	defer func() { _ = reader.Close() }()
 
-	if _, err := io.WriteString(tty, "\r\x1b[6n\x1b]66;w=2; \a\x1b[6n\r"); err != nil {
+	if _, err := io.WriteString(tty, textSizingProbe); err != nil {
 		return false, false
 	}
 
 	timer := time.AfterFunc(800*time.Millisecond, func() { reader.Cancel() })
 	defer timer.Stop()
 
+	return readTextSizingReply(reader)
+}
+
+// readTextSizingReply reads the three cursor position reports requested by
+// textSizingProbe. The reply is decisive once the terminal has answered at
+// least the first one.
+func readTextSizingReply(reader io.Reader) (supported, decisive bool) {
 	var buf []byte
 	tmp := make([]byte, 128)
 	nextCol := func() (int, bool) {
@@ -105,15 +119,19 @@ func probeTextSizing() (supported, decisive bool) {
 		}
 	}
 
-	before, ok := nextCol()
+	start, ok := nextCol()
 	if !ok {
 		return false, false
 	}
-	after, ok := nextCol()
+	afterWidth, ok := nextCol()
 	if !ok {
 		return false, true
 	}
-	return after-before == 2, true
+	afterScale, ok := nextCol()
+	if !ok {
+		return false, true
+	}
+	return afterWidth-start == 2 && afterScale-afterWidth == 2, true
 }
 
 func markerOpen(level int) string {

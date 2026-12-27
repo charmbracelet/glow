@@ -154,6 +154,30 @@ func TestDetectTextSizingEnvOverride(t *testing.T) {
 	}
 }
 
+func TestReadTextSizingReply(t *testing.T) {
+	tests := []struct {
+		name                string
+		reply               string
+		supported, decisive bool
+	}{
+		{"width and scale", "\x1b[5;1R\x1b[5;3R\x1b[5;5R", true, true},
+		{"width only", "\x1b[5;1R\x1b[5;3R\x1b[5;4R", false, true},
+		{"width only, scaled text dropped", "\x1b[5;1R\x1b[5;3R\x1b[5;3R", false, true},
+		{"unsupported", "\x1b[5;1R\x1b[5;1R\x1b[5;1R", false, true},
+		{"incomplete reply", "\x1b[5;1R\x1b[5;3R", false, true},
+		{"no reply", "", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			supported, decisive := readTextSizingReply(strings.NewReader(tt.reply))
+			if supported != tt.supported || decisive != tt.decisive {
+				t.Errorf("got supported=%v decisive=%v, want supported=%v decisive=%v",
+					supported, decisive, tt.supported, tt.decisive)
+			}
+		})
+	}
+}
+
 func TestGlamourStyleTextSizing(t *testing.T) {
 	render := func(t *testing.T) string {
 		t.Helper()
