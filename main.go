@@ -292,14 +292,10 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 
 	b = utils.RemoveFrontmatter(b)
 
-	// render
-	var baseURL string
-	if isURL(src.URL) {
-		if u, err := url.ParseRequestURI(src.URL); err == nil {
-			u.Path = filepath.Dir(u.Path)
-			baseURL = u.String() + "/"
-		}
-	} else {
+	// Glamour resolves relative links against the document URL, including
+	// the filename for fragment-only links.
+	baseURL := src.URL
+	if !isURL(src.URL) {
 		// Resolve image URLs relative to the document's directory. This
 		// uses a file:// URL so that relative references also resolve on
 		// platforms where absolute paths are no valid URL paths, like

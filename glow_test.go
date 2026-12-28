@@ -1,11 +1,40 @@
 package main
 
 import (
+	"io"
+	"strings"
 	"testing"
 
 	"charm.land/glow/v3/ui"
 	"github.com/caarlos0/env/v11"
+	"github.com/spf13/cobra"
 )
+
+func TestRemoteMarkdownLinks(t *testing.T) {
+	oldPager, oldTUI, oldImages, oldStyle, oldWidth := pager, tui, images, style, width
+	t.Cleanup(func() {
+		pager, tui, images, style, width = oldPager, oldTUI, oldImages, oldStyle, oldWidth
+	})
+	pager, tui, images, style, width = false, false, false, "notty", 120
+
+	src := &source{
+		URL:    "https://example.org/docs/guide.md",
+		reader: io.NopCloser(strings.NewReader("[intro](#intro)\n\n[next](next.md)\n\n![logo](img/logo.png)")),
+	}
+	var out strings.Builder
+	if err := executeCLI(&cobra.Command{}, src, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"https://example.org/docs/guide.md#intro",
+		"https://example.org/docs/next.md",
+		"https://example.org/docs/img/logo.png",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("expected %q in rendered output %q", want, out.String())
+		}
+	}
+}
 
 func TestGlowFlags(t *testing.T) {
 	tt := []struct {
