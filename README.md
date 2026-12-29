@@ -264,7 +264,7 @@ We’d love to hear your thoughts on this project. Feel free to drop us a note!
 
 ## License
 
-[MIT](https://github.com/charmbracelet/glow/raw/master/LICENSE)
+[MIT](https://github.com/charmbracelet/glow/raw/main/LICENSE)
 
 ---
 
