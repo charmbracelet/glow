@@ -473,9 +473,26 @@ func localFileToMarkdown(cwd string, res gitcha.SearchResult) *markdown {
 }
 
 func stripAbsolutePath(fullPath, cwd string) string {
-	fp, _ := filepath.EvalSymlinks(fullPath)
-	cp, _ := filepath.EvalSymlinks(cwd)
-	return strings.ReplaceAll(fp, cp+string(os.PathSeparator), "")
+	fp, err := filepath.EvalSymlinks(fullPath)
+	if err != nil {
+		// EvalSymlinks fails for dangling symlinks. Fall back to the resolved
+		// parent directory plus the unresolved file name so the document
+		// still gets a display name.
+		fp = fullPath
+		if parent, parentErr := filepath.EvalSymlinks(filepath.Dir(fullPath)); parentErr == nil {
+			fp = filepath.Join(parent, filepath.Base(fullPath))
+		}
+	}
+	cp, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		cp = cwd
+	}
+	rel, err := filepath.Rel(cp, fp)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		// Not inside the working directory: show the resolved path.
+		return fp
+	}
+	return rel
 }
 
 // fillHeight pads a view with newlines so that it fills the given number of
