@@ -22,7 +22,7 @@ func TestGlamourRenderTextSizing(t *testing.T) {
 	m.currentDocument = markdown{Note: "test.md"}
 	m.setSize(80, 24)
 
-	out, err := glamourRender(m, "# Hello\n\n## World\n")
+	out, _, err := glamourRender(m, "# Hello\n\n## World\n", false)
 	if err != nil {
 		t.Fatal(err)
 	}
