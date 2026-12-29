@@ -131,6 +131,11 @@ Markdown files can be read with Glow's high-performance pager. Most of the
 keystrokes you know from `less` are the same, but you can press `?` to list
 the hotkeys.
 
+Press `s` to show the read-only Markdown source beside the preview. The source
+pane opens at the current section heading and follows the preview as you move
+between sections. Press `Tab` to scroll the other pane and `s` again to close
+the source. The split view needs a terminal at least 80 columns wide.
+
 ## The CLI
 
 In addition to a TUI, Glow has a CLI for working with Markdown. To format a
