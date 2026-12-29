@@ -135,6 +135,8 @@ In the pager, `/` searches (`n`/`N` for the next/previous match, `esc` to
 clear), `:42` or `:50%` jumps to a rendered line or position, and `]`/`[` jump
 to the next/previous heading. `o` toggles a table of contents sidebar: `j`/`k`
 move through it, `enter` or `tab` return to the document, and `esc` closes it.
+Code blocks are numbered: `y`, a number and `enter` copies that block from the
+source, and `}`/`{` jump between blocks.
 
 ## The CLI
 

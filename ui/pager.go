@@ -164,7 +164,7 @@ type pagerModel struct {
 	// content is the rendered document without search highlights.
 	content string
 
-	// prompt is the open prompt (promptSearch or promptGoto), or 0.
+	// prompt is the open prompt (promptSearch, promptGoto or promptCopy), or 0.
 	prompt rune
 	input  string
 
@@ -385,6 +385,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.selectMatch(m.matchIndex + 1)
 		case "N":
 			m.selectMatch(m.matchIndex - 1)
+		case "y":
+			m.prompt, m.input = promptCopy, ""
+		case "}":
+			m.jumpTo(labelLines(plainLines(m.content)), 1)
+		case "{":
+			m.jumpTo(labelLines(plainLines(m.content)), -1)
 		case "]":
 			m.jumpHeading(1)
 		case "[":
@@ -631,7 +637,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "n/N      next/prev match\n"
 	s += ":        go to line or %\n"
 	s += "]/[      next/prev heading\n"
-	s += "o        contents sidebar    tab     focus sidebar"
+	s += "o        contents sidebar    tab     focus sidebar\n"
+	s += "y        copy code block     }/{     next/prev code block"
 
 	s = indent(s, 2)
 
@@ -784,6 +791,8 @@ func glamourRender(m pagerModel, markdown string, loadRemoteImages bool) (string
 
 	if isCode {
 		markdown = utils.WrapCodeBlock(markdown, filepath.Ext(m.currentDocument.Note))
+	} else {
+		markdown = numberCodeBlocks(markdown)
 	}
 
 	out, err := r.Render(markdown)

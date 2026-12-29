@@ -129,6 +129,9 @@ func (m *pagerModel) updatePrompt(key, typed string) pagerStatusMessage {
 		if m.input == "" {
 			break
 		}
+		if prompt == promptCopy {
+			return m.copyCodeBlock(m.input)
+		}
 		if prompt == promptGoto {
 			if !m.gotoTarget(m.input) {
 				return pagerStatusMessage{"Not a line number or percentage: " + m.input, true}
@@ -239,15 +242,24 @@ func findHeadings(markdown string, rendered []string, gutter bool) []heading {
 
 // jumpHeading scrolls to the next (dir > 0) or previous heading.
 func (m *pagerModel) jumpHeading(dir int) {
+	lines := make([]int, len(m.headings))
+	for i, h := range m.headings {
+		lines[i] = h.line
+	}
+	m.jumpTo(lines, dir)
+}
+
+// jumpTo scrolls to the next (dir > 0) or previous of the ascending lines.
+func (m *pagerModel) jumpTo(lines []int, dir int) {
 	y := m.viewport.YOffset()
 	target := -1
-	for _, h := range m.headings {
-		if dir > 0 && h.line > y {
-			target = h.line
+	for _, line := range lines {
+		if dir > 0 && line > y {
+			target = line
 			break
 		}
-		if dir < 0 && h.line < y {
-			target = h.line
+		if dir < 0 && line < y {
+			target = line
 		}
 	}
 	if target >= 0 {
