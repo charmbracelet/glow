@@ -281,12 +281,15 @@ func (m stashModel) selectedMarkdown() *markdown {
 
 // Adds markdown documents to the model.
 func (m *stashModel) addMarkdowns(mds ...*markdown) {
-	if len(mds) == 0 {
+	switch {
+	case len(mds) == 0:
 		return
-	}
-
-	m.markdowns = append(m.markdowns, mds...)
-	if !m.filterApplied() {
+	case m.filterApplied():
+		m.markdowns = append(m.markdowns, mds...)
+	case len(mds) == 1:
+		m.markdowns = insertMarkdown(m.markdowns, mds[0])
+	default:
+		m.markdowns = append(m.markdowns, mds...)
 		sortMarkdowns(m.markdowns)
 	}
 
