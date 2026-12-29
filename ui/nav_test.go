@@ -35,7 +35,7 @@ func press(m pagerModel, keys ...string) pagerModel {
 		switch k {
 		case keyEnter:
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
-		case "tab":
+		case keyTab:
 			msg = tea.KeyPressMsg{Code: tea.KeyTab}
 		case keyEsc:
 			msg = tea.KeyPressMsg{Code: tea.KeyEsc}

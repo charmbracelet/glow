@@ -65,18 +65,18 @@ func (m *pagerModel) selectHeading(i int) {
 // focus back to the document and reports false, so the pager handles it.
 func (m *pagerModel) updateTOC(key string) bool {
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.selectHeading(m.tocSelected + 1)
 	case "k", "up":
 		m.selectHeading(m.tocSelected - 1)
-	case "g", "home":
+	case "g", keyHome:
 		m.selectHeading(0)
-	case "G", "end":
+	case "G", keyEnd:
 		m.selectHeading(len(m.headings) - 1)
 	case keyEnter:
 		m.selectHeading(m.tocSelected)
 		m.tocFocus = false
-	case "tab":
+	case keyTab:
 		m.tocFocus = false
 	default:
 		m.tocFocus = false

@@ -332,7 +332,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		switch msg.String() {
 		case "o":
 			return m, m.setTOC(!m.tocOpen)
-		case "tab":
+		case keyTab:
 			if m.tocWidth() > 0 {
 				m.tocFocus, m.tocSelected = true, m.currentHeading()
 			}
@@ -341,9 +341,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.state = pagerStateBrowse
 				return m, nil
 			}
-		case "home", "g":
+		case keyHome, "g":
 			m.viewport.GotoTop()
-		case "end", "G":
+		case keyEnd, "G":
 			m.viewport.GotoBottom()
 
 		case "d":
@@ -583,7 +583,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		if len(m.matches) > 0 {
 			s = fmt.Sprintf(" /%s %d/%d ", m.query, m.matchIndex+1, len(m.matches))
 		}
-		note = styles.statusBarNoteStyle(truncate.StringWithTail(s, uint(noteWidth), ellipsis)) //nolint:gosec
+		note = styles.statusBarNoteStyle(truncate.StringWithTail(s, uint(noteWidth), ellipsis))
 	}
 
 	// Empty space
