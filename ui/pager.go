@@ -18,6 +18,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/log"
+	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/fsnotify/fsnotify"
 	runewidth "github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/ansi"
@@ -159,6 +160,17 @@ type pagerModel struct {
 	sentGraphics       map[string]bool
 
 	watcher *fsnotify.Watcher
+
+	// content is the rendered document without search highlights.
+	content string
+
+	// prompt is the open prompt (promptSearch or promptGoto), or 0.
+	prompt rune
+	input  string
+
+	query      string
+	matches    []match
+	matchIndex int
 }
 
 func newPagerModel(common *commonModel) pagerModel {
@@ -193,7 +205,11 @@ func (m *pagerModel) setSize(w, h int) {
 }
 
 func (m *pagerModel) setContent(s string) {
-	m.viewport.SetContent(s)
+	m.content = s
+	// A search outlives re-renders, e.g. on resize or reload.
+	m.matches = m.findMatches()
+	m.matchIndex = max(0, min(m.matchIndex, len(m.matches)-1))
+	m.highlight()
 }
 
 // setDocument sets the document to display. A different document starts
@@ -269,7 +285,8 @@ func (m *pagerModel) unload() {
 	}
 	m.state = pagerStateBrowse
 	m.remoteImagesLoading = false
-	m.viewport.SetContent("")
+	m.prompt, m.content = 0, ""
+	m.clearSearch()
 	m.viewport.SetYOffset(0)
 	m.unwatchFile()
 }
@@ -281,7 +298,20 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	)
 
 	switch msg := msg.(type) {
+	case tea.PasteMsg:
+		if m.prompt != 0 {
+			m.input += strings.ReplaceAll(msg.Content, "\n", " ")
+			return m, nil
+		}
+
 	case tea.KeyPressMsg:
+		if m.prompt != 0 {
+			if status := m.updatePrompt(msg.String(), msg.Text); status.message != "" {
+				return m, m.showStatusMessage(status)
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "q", keyEsc:
 			if m.state != pagerStateBrowse {
@@ -323,6 +353,19 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 		case "?":
 			m.toggleHelp()
+
+		case "/":
+			m.prompt, m.input = promptSearch, ""
+		case ":":
+			m.prompt, m.input = promptGoto, ""
+		case "n":
+			m.selectMatch(m.matchIndex + 1)
+		case "N":
+			m.selectMatch(m.matchIndex - 1)
+		case "]":
+			m.jumpHeading(1)
+		case "[":
+			m.jumpHeading(-1)
 		}
 
 	// Glow has rendered the content
@@ -426,7 +469,11 @@ func (m pagerModel) View() string {
 	// and the lines it doesn't cover would keep the previous frame on screen.
 	// Fill the gap so the bar always stays at the bottom.
 	content := m.viewport.View()
-	if missing := m.common.height - statusBarHeight - (strings.Count(content, "\n") + 1); m.common.height > 0 && missing > 0 {
+	height := m.common.height - statusBarHeight
+	if m.showHelp {
+		height -= statusBarHeight + pagerHelpHeight
+	}
+	if missing := height - (strings.Count(content, "\n") + 1); m.common.height > 0 && missing > 0 {
 		content += strings.Repeat("\n", missing)
 	}
 	fmt.Fprint(&b, content+"\n")
@@ -480,9 +527,16 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	)
 	// The loading indicator takes the place of the status message, so it's
 	// styled like the file name rather than like a message.
-	showMessage := showStatusMessage && !m.remoteImagesLoading
+	showMessage := showStatusMessage && !m.remoteImagesLoading && m.prompt == 0
 	var note string
 	switch {
+	case m.prompt != 0:
+		// Keep the end of a long input visible.
+		s := " " + string(m.prompt) + m.input + "█"
+		if over := runewidth.StringWidth(s) - noteWidth; over > 0 {
+			s = xansi.TruncateLeft(s, over+1, ellipsis)
+		}
+		note = styles.statusBarNoteStyle(s)
 	case m.remoteImagesLoading:
 		// The spinner's own styling ends in an ANSI reset which would wipe
 		// the status bar background of everything after it, so the note is
@@ -496,8 +550,11 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		note = styles.statusBarMessageStyle(truncate.StringWithTail( //nolint:gosec
 			" "+m.statusMessage+" ", uint(noteWidth), ellipsis))
 	default:
-		note = styles.statusBarNoteStyle(truncate.StringWithTail( //nolint:gosec
-			" "+m.currentDocument.Note+" ", uint(noteWidth), ellipsis))
+		s := " " + m.currentDocument.Note + " "
+		if len(m.matches) > 0 {
+			s = fmt.Sprintf(" /%s %d/%d ", m.query, m.matchIndex+1, len(m.matches))
+		}
+		note = styles.statusBarNoteStyle(truncate.StringWithTail(s, uint(noteWidth), ellipsis)) //nolint:gosec
 	}
 
 	// Empty space
@@ -546,6 +603,11 @@ func (m pagerModel) helpView() (s string) {
 	if len(col1) > 5 {
 		s += col1[5]
 	}
+	s += "\n"
+	s += "/        search              " + col1[6] + "\n"
+	s += "n/N      next/prev match\n"
+	s += ":        go to line or %\n"
+	s += "]/[      next/prev heading"
 
 	s = indent(s, 2)
 
