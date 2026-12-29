@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	xansi "github.com/charmbracelet/x/ansi"
 )
 
 func navPager(t *testing.T, body string) pagerModel {
@@ -34,6 +35,8 @@ func press(m pagerModel, keys ...string) pagerModel {
 		switch k {
 		case keyEnter:
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab}
 		case keyEsc:
 			msg = tea.KeyPressMsg{Code: tea.KeyEsc}
 		}
@@ -128,7 +131,48 @@ func TestHelpFitsScreen(t *testing.T) {
 func TestHeadingLines(t *testing.T) {
 	doc := "Usage notes\n\n# Usage\n\n## Wrapped heading here\n\n## [Docs](http://x.y)\n\n```sh\n# not a heading\n```\n"
 	rendered := []string{"Usage notes", "", " Usage ", "## Wrapped heading", "here", "## Docs http://x.y", "# not a heading"}
-	if got := headingLines(doc, rendered, false); !slices.Equal(got, []int{2, 3, 5}) {
+	var got []int
+	for _, h := range findHeadings(doc, rendered, false) {
+		got = append(got, h.line)
+	}
+	if !slices.Equal(got, []int{2, 3, 5}) {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestOutline(t *testing.T) {
+	m := navPager(t, navDoc)
+	m, cmd := m.update(tea.KeyPressMsg{Code: 'o', Text: "o"})
+	m, _ = m.update(cmd()) // the re-render at the narrower width
+	if !m.tocFocus || m.viewport.Width() != 60 || len(m.headings) != 3 {
+		t.Fatalf("focus=%v width=%d headings=%v", m.tocFocus, m.viewport.Width(), m.headings)
+	}
+	m = press(m, "j")
+	if m.tocSelected != 1 || !strings.Contains(lineAtTop(m), "Second") {
+		t.Fatalf("selected=%d top=%q", m.tocSelected, lineAtTop(m))
+	}
+	view := plainLines(m.View())
+	if len(view) != m.common.height || !strings.Contains(view[0], "Contents") || !strings.Contains(view[2], "Second bold") {
+		t.Fatalf("view: %q", view)
+	}
+	for _, line := range view[:m.viewport.Height()] {
+		if before, _, ok := strings.Cut(line, "│"); !ok || xansi.StringWidth(before) != 18 {
+			t.Fatalf("misaligned: %q", line)
+		}
+	}
+	// "d" is not a sidebar key: it scrolls the document and drops the focus.
+	y := m.viewport.YOffset()
+	if m = press(m, "d"); m.tocFocus || m.viewport.YOffset() <= y {
+		t.Fatalf("focus=%v offset=%d", m.tocFocus, m.viewport.YOffset())
+	}
+	if m = press(m, "tab"); !m.tocFocus {
+		t.Fatal("tab did not focus")
+	}
+	if m = press(m, "o"); m.tocOpen || m.viewport.Width() != 80 {
+		t.Fatalf("open=%v width=%d", m.tocOpen, m.viewport.Width())
+	}
+	m.common.width = 50
+	if m = press(m, "o"); m.tocOpen {
+		t.Fatal("opened on a narrow screen")
 	}
 }

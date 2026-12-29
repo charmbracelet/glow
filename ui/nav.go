@@ -31,6 +31,11 @@ var headingKeyNoise = strings.NewReplacer(" ", "", "\u00a0", "", "*", "", "_", "
 
 type match struct{ line, start, end int } // start and end are cell columns
 
+type heading struct {
+	line, level int
+	title       string
+}
+
 func plainLines(content string) []string {
 	return strings.Split(xansi.Strip(textSizing.ReplaceAllString(content, "$1")), "\n")
 }
@@ -166,11 +171,11 @@ func (m *pagerModel) gotoTarget(target string) bool {
 	return true
 }
 
-// headingLines returns the rendered line of each heading in the document.
+// findHeadings returns the document's headings and their rendered lines.
 //
 // shortcut: headings are found again by their text, so a paragraph that is
 // exactly a later heading's text wins. Marking headings in glamour would fix it.
-func headingLines(markdown string, rendered []string, gutter bool) []int {
+func findHeadings(markdown string, rendered []string, gutter bool) []heading {
 	source := []byte(markdown)
 	doc := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser().Parse(text.NewReader(source))
 
@@ -183,10 +188,11 @@ func headingLines(markdown string, rendered []string, gutter bool) []int {
 		keys[i] = strings.ToLower(headingKeyNoise.Replace(line))
 	}
 
-	var found []int
+	var found []heading
 	next := 0
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if _, ok := n.(*ast.Heading); !ok || !entering {
+		node, ok := n.(*ast.Heading)
+		if !ok || !entering {
 			return ast.WalkContinue, nil
 		}
 		var title strings.Builder
@@ -221,7 +227,7 @@ func headingLines(markdown string, rendered []string, gutter bool) []int {
 				joined += keys[j]
 			}
 			if joined == want || link && strings.HasPrefix(joined, want) {
-				found = append(found, i)
+				found = append(found, heading{i, node.Level, strings.TrimSpace(title.String())})
 				next = i + 1
 				break
 			}
@@ -233,20 +239,15 @@ func headingLines(markdown string, rendered []string, gutter bool) []int {
 
 // jumpHeading scrolls to the next (dir > 0) or previous heading.
 func (m *pagerModel) jumpHeading(dir int) {
-	if !utils.IsMarkdownFile(m.currentDocument.Note) {
-		return
-	}
-	lines := headingLines(string(utils.RemoveFrontmatter([]byte(m.currentDocument.Body))),
-		plainLines(m.content), m.hasGutter())
 	y := m.viewport.YOffset()
 	target := -1
-	for _, line := range lines {
-		if dir > 0 && line > y {
-			target = line
+	for _, h := range m.headings {
+		if dir > 0 && h.line > y {
+			target = h.line
 			break
 		}
-		if dir < 0 && line < y {
-			target = line
+		if dir < 0 && h.line < y {
+			target = h.line
 		}
 	}
 	if target >= 0 {

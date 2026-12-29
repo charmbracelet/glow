@@ -171,6 +171,12 @@ type pagerModel struct {
 	query      string
 	matches    []match
 	matchIndex int
+
+	// headings are the document's headings as currently rendered.
+	headings    []heading
+	tocOpen     bool
+	tocFocus    bool
+	tocSelected int
 }
 
 func newPagerModel(common *commonModel) pagerModel {
@@ -193,7 +199,7 @@ func newPagerModel(common *commonModel) pagerModel {
 }
 
 func (m *pagerModel) setSize(w, h int) {
-	m.viewport.SetWidth(w)
+	m.viewport.SetWidth(w - m.tocWidth())
 	m.viewport.SetHeight(h - statusBarHeight)
 
 	if m.showHelp {
@@ -206,6 +212,12 @@ func (m *pagerModel) setSize(w, h int) {
 
 func (m *pagerModel) setContent(s string) {
 	m.content = s
+	m.headings = nil
+	if utils.IsMarkdownFile(m.currentDocument.Note) {
+		m.headings = findHeadings(string(utils.RemoveFrontmatter([]byte(m.currentDocument.Body))),
+			plainLines(s), m.hasGutter())
+	}
+	m.tocSelected = max(0, min(m.tocSelected, len(m.headings)-1))
 	// A search outlives re-renders, e.g. on resize or reload.
 	m.matches = m.findMatches()
 	m.matchIndex = max(0, min(m.matchIndex, len(m.matches)-1))
@@ -285,7 +297,9 @@ func (m *pagerModel) unload() {
 	}
 	m.state = pagerStateBrowse
 	m.remoteImagesLoading = false
-	m.prompt, m.content = 0, ""
+	m.prompt, m.content, m.headings = 0, "", nil
+	m.tocOpen, m.tocFocus = false, false
+	m.setSize(m.common.width, m.common.height)
 	m.clearSearch()
 	m.viewport.SetYOffset(0)
 	m.unwatchFile()
@@ -311,8 +325,17 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.tocFocus && m.tocWidth() > 0 && m.updateTOC(msg.String()) {
+			return m, nil
+		}
 
 		switch msg.String() {
+		case "o":
+			return m, m.setTOC(!m.tocOpen)
+		case "tab":
+			if m.tocWidth() > 0 {
+				m.tocFocus, m.tocSelected = true, m.currentHeading()
+			}
 		case "q", keyEsc:
 			if m.state != pagerStateBrowse {
 				m.state = pagerStateBrowse
@@ -476,7 +499,7 @@ func (m pagerModel) View() string {
 	if missing := height - (strings.Count(content, "\n") + 1); m.common.height > 0 && missing > 0 {
 		content += strings.Repeat("\n", missing)
 	}
-	fmt.Fprint(&b, content+"\n")
+	fmt.Fprint(&b, m.withTOC(content)+"\n")
 
 	// Footer
 	m.statusBarView(&b)
@@ -607,7 +630,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "/        search              " + col1[6] + "\n"
 	s += "n/N      next/prev match\n"
 	s += ":        go to line or %\n"
-	s += "]/[      next/prev heading"
+	s += "]/[      next/prev heading\n"
+	s += "o        contents sidebar    tab     focus sidebar"
 
 	s = indent(s, 2)
 

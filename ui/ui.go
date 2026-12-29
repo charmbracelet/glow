@@ -245,6 +245,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch msg.String() {
 		case "esc":
+			// A focused sidebar closes first, then the search, then an
+			// unfocused sidebar.
+			if m.state == stateShowDocument && m.pager.tocOpen && (m.pager.tocFocus || m.pager.query == "") {
+				return m, m.pager.setTOC(false)
+			}
 			if m.state == stateShowDocument && m.pager.query != "" {
 				m.pager.clearSearch()
 				return m, nil
