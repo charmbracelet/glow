@@ -17,21 +17,26 @@ func TestRemoteMarkdownLinks(t *testing.T) {
 	})
 	pager, tui, images, style, width = false, false, false, "notty", 120
 
-	src := &source{
-		URL:    "https://example.org/docs/guide.md",
-		reader: io.NopCloser(strings.NewReader("[intro](#intro)\n\n[next](next.md)\n\n![logo](img/logo.png)")),
-	}
-	var out strings.Builder
-	if err := executeCLI(&cobra.Command{}, src, &out); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"https://example.org/docs/guide.md#intro",
-		"https://example.org/docs/next.md",
-		"https://example.org/docs/img/logo.png",
+	for _, document := range []string{
+		"https://example.org/docs/guide.md",
+		"https://example.org/docs/guide.md?ref=main",
 	} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("expected %q in rendered output %q", want, out.String())
+		src := &source{
+			URL:    document,
+			reader: io.NopCloser(strings.NewReader("[intro](#intro)\n\n[next](next.md)\n\n![logo](img/logo.png)")),
+		}
+		var out strings.Builder
+		if err := executeCLI(&cobra.Command{}, src, &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			document + "#intro",
+			"https://example.org/docs/next.md",
+			"https://example.org/docs/img/logo.png",
+		} {
+			if !strings.Contains(out.String(), want) || strings.Contains(out.String(), want+"?") {
+				t.Errorf("rendering %s: expected %q in output %q", document, want, out.String())
+			}
 		}
 	}
 }
