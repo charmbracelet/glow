@@ -44,7 +44,17 @@ func ExpandPath(path string) string {
 
 // WrapCodeBlock wraps a string in a code block with the given language.
 func WrapCodeBlock(s, language string) string {
-	return "```" + language + "\n" + s + "```"
+	// A fence longer than every backtick run keeps the source literal.
+	fenceLen := 3
+	for run := range strings.FieldsFuncSeq(s, func(r rune) bool { return r != '`' }) {
+		fenceLen = max(fenceLen, len(run)+1)
+	}
+	fence := strings.Repeat("`", fenceLen)
+	lineBreak := ""
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		lineBreak = "\n"
+	}
+	return fence + language + "\n" + s + lineBreak + fence
 }
 
 var markdownExtensions = []string{

@@ -1,6 +1,41 @@
 package utils
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
+)
+
+func TestWrapCodeBlockPreservesLiteralFences(t *testing.T) {
+	const source = "fixture = \"\"\"\n```python\nprint('literal')\n```\n````markdown\n## Literal heading\n````\n\"\"\""
+
+	for _, ending := range []struct {
+		name, newline string
+	}{
+		{"with final newline", "\n"},
+		{"without final newline", ""},
+	} {
+		t.Run(ending.name, func(t *testing.T) {
+			renderer, err := glamour.NewTermRenderer(GlamourStyle(styles.NoTTYStyle, true), glamour.WithWordWrap(0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rendered, err := renderer.Render(WrapCodeBlock(source+ending.newline, ".py"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(rendered, "\n")
+			for i := range lines {
+				lines[i] = strings.TrimSpace(lines[i])
+			}
+			if got := strings.TrimSpace(strings.Join(lines, "\n")); got != source {
+				t.Errorf("rendered code = %q, want %q", got, source)
+			}
+		})
+	}
+}
 
 func TestSupportsHyperlinks(t *testing.T) {
 	tests := []struct {
