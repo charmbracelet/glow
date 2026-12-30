@@ -698,6 +698,8 @@ func glamourRender(m pagerModel, markdown string, loadRemoteImages bool) (string
 
 	if isCode {
 		markdown = utils.WrapCodeBlock(markdown, filepath.Ext(m.currentDocument.Note))
+	} else {
+		markdown = utils.ReplaceMermaidBlocks(markdown)
 	}
 
 	out, err := r.Render(markdown)
