@@ -178,6 +178,56 @@ func TestModelUpdateQTypedWhileSearchInputFocusedDoesNotQuit(t *testing.T) {
 	}
 }
 
+// TestStripAbsolutePath checks that local documents get display names
+// relative to the working directory, including dangling symlinks, which
+// filepath.EvalSymlinks cannot resolve.
+func TestStripAbsolutePath(t *testing.T) {
+	dir := t.TempDir()
+
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(sub, "file.md")
+	if err := os.WriteFile(nested, []byte("# Nested\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target.md")
+	if err := os.WriteFile(target, []byte("# Target\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks not supported: %v", err)
+	}
+	missing := filepath.Join(dir, "missing.md")
+	dangling := filepath.Join(dir, "ghost.md")
+	if err := os.Symlink(missing, dangling); err != nil {
+		t.Fatal(err)
+	}
+	danglingNested := filepath.Join(sub, "ghost.md")
+	if err := os.Symlink(missing, danglingNested); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"normal nested file", nested, filepath.Join("sub", "file.md")},
+		{"symlink to file", link, "target.md"},
+		{"dangling symlink", dangling, "ghost.md"},
+		{"dangling symlink in subdirectory", danglingNested, filepath.Join("sub", "ghost.md")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripAbsolutePath(tc.path, dir); got != tc.want {
+				t.Errorf("stripAbsolutePath(%q, %q) = %q, want %q", tc.path, dir, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewModelLoadsDocumentBody(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.md")
@@ -636,6 +686,34 @@ func TestViewsFillScreen(t *testing.T) {
 	check("empty pager", pager.View())
 	pager.setContent("hello\nworld")
 	check("pager", pager.View())
+}
+
+// TestStashLoadErrorLeavesLoadingState checks that a failed document load
+// reports the error and leaves the loading state, rather than leaving the
+// "Loading document..." spinner on screen forever.
+func TestStashLoadErrorLeavesLoadingState(t *testing.T) {
+	common := commonModel{cfg: Config{}, styles: newStyles(true), width: 80, height: 24}
+	m := newStashModel(&common)
+	m.setSize(80, 24)
+	m.loaded = true
+
+	m.viewState = stashStateLoadingDocument
+	m, _ = m.update(errMsg{err: errors.New("open secret.md: permission denied")})
+	if m.viewState != stashStateShowingError {
+		t.Errorf("expected the error view, got view state %v", m.viewState)
+	}
+	if strings.Contains(m.view(), "Loading document") {
+		t.Error("expected the loading indicator to be gone")
+	}
+	if !strings.Contains(m.view(), "permission denied") {
+		t.Errorf("expected the error to be reported, got: %q", m.view())
+	}
+
+	// Any key returns to the document listing.
+	m, _ = m.update(tea.KeyPressMsg{Code: 'x'})
+	if m.viewState != stashStateReady {
+		t.Errorf("expected to return to the listing, got view state %v", m.viewState)
+	}
 }
 
 // TestPagerRemoteImagesLoadError checks that a failed loading pass clears the

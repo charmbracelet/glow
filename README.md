@@ -110,7 +110,7 @@ Or just install it with `go`:
 go install charm.land/glow/v3@latest
 ```
 
-### Build (requires Go 1.21+)
+### Build (requires Go 1.27.5+)
 
 ```bash
 git clone https://github.com/charmbracelet/glow.git
@@ -212,8 +212,8 @@ For additional usage details see:
 glow --help
 ```
 
-Check out the [Glamour Style Section](https://github.com/charmbracelet/glamour/blob/master/styles/gallery/README.md)
-to find more styles. Or [make your own](https://github.com/charmbracelet/glamour/tree/master/styles)!
+Check out the [Glamour Style Section](https://github.com/charmbracelet/glamour/blob/main/styles/gallery/README.md)
+to find more styles. Or [make your own](https://github.com/charmbracelet/glamour/tree/main/styles)!
 
 ## The Config File
 
@@ -264,7 +264,7 @@ We’d love to hear your thoughts on this project. Feel free to drop us a note!
 
 ## License
 
-[MIT](https://github.com/charmbracelet/glow/raw/master/LICENSE)
+[MIT](https://github.com/charmbracelet/glow/raw/main/LICENSE)
 
 ---
 
