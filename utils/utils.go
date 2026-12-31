@@ -155,7 +155,7 @@ func SupportsHyperlinks(env []string) bool {
 	}
 	// Terminals known to support OSC 8 hyperlinks.
 	switch get("TERM_PROGRAM") {
-	case "iTerm.app", "WezTerm", "kitty", "alacritty", "Hyper", "ghostty", "vscode", "Tabby", "rio", "rex":
+	case "iTerm.app", "WezTerm", "kitty", "alacritty", "Hyper", "ghostty", "vscode", "Tabby", "rio", "rex", "witty":
 		return true
 	}
 	if get("WT_SESSION") != "" { // Windows Terminal
