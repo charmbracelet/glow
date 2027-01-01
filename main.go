@@ -378,17 +378,24 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		}
 		return nil
 	case tui || cmd.Flags().Changed("tui"):
-		path := ""
-		if !isURL(src.URL) {
-			path = src.URL
-		}
-		return runTUI(path, content)
+		return runTUI(tuiArgs(src.URL, b, content))
 	default:
 		if _, err = fmt.Fprint(w, out); err != nil {
 			return fmt.Errorf("unable to write to writer: %w", err)
 		}
 		return nil
 	}
+}
+
+// tuiArgs resolves the path and initial document content for runTUI.
+// Remote URLs have no local path and keep the pre-wrapped content, while
+// local files keep their raw bytes because the TUI pager wraps non-Markdown
+// files when rendering.
+func tuiArgs(srcURL string, raw []byte, content string) (string, string) {
+	if isURL(srcURL) {
+		return "", content
+	}
+	return srcURL, string(raw)
 }
 
 func runTUI(path string, content string) error {
