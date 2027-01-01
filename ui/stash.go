@@ -416,6 +416,7 @@ func (m stashModel) update(msg tea.Msg) (stashModel, tea.Cmd) {
 
 	case filteredMarkdownMsg:
 		m.filteredMarkdowns = msg
+		m.updatePagination()
 		m.setCursor(0)
 		return m, nil
 

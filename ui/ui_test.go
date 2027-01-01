@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -886,5 +887,56 @@ func TestPagerResizeKeepsImages(t *testing.T) {
 	m, _ = m.update(render())
 	if m.pendingContent != "" || !strings.ContainsRune(m.viewport.GetContent(), kittyPlaceholder) {
 		t.Error("expected the content to be shown without rewriting its graphics")
+	}
+}
+
+// filteredListing returns a model showing a listing of n documents, all of
+// which match the filter that's applied.
+func filteredListing(t *testing.T, n int) model {
+	t.Helper()
+
+	tm := newModel(Config{Path: t.TempDir()}, "")
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 16})
+	m := tm.(model)
+	m.stash.addMarkdowns(testMarkdowns(n)...)
+	for _, key := range []tea.KeyPressMsg{
+		{Code: '/', Text: "/"},
+		{Code: 'a', Text: "a"},
+		{Code: tea.KeyEnter},
+	} {
+		tm, _ = m.Update(key)
+		m = tm.(model)
+	}
+	tm, _ = m.Update(filterMarkdowns(m.stash)())
+	return tm.(model)
+}
+
+func testMarkdowns(n int) []*markdown {
+	mds := make([]*markdown, n)
+	for i := range mds {
+		mds[i] = &markdown{Note: fmt.Sprintf("a%03d.md", i)}
+	}
+	return mds
+}
+
+// TestFilterResultUpdatesPagination checks that the pages match the documents
+// shown after the result of a filter arrived. The listing used to panic when
+// there were fewer documents than before and the last page was gone.
+func TestFilterResultUpdatesPagination(t *testing.T) {
+	for _, tc := range []struct{ before, after int }{
+		{40, 1},
+		{40, 0},
+		{4, 40},
+	} {
+		t.Run(fmt.Sprintf("%d to %d", tc.before, tc.after), func(t *testing.T) {
+			tm, _ := filteredListing(t, tc.before).Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+			tm, _ = tm.Update(filteredMarkdownMsg(testMarkdowns(tc.after)))
+			tm.View()
+
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+			if got := tm.(model).stash.markdownIndex(); tc.after > 0 && got != tc.after-1 {
+				t.Errorf("expected to reach the last document, got index %d", got)
+			}
+		})
 	}
 }
