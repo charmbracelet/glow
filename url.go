@@ -48,6 +48,10 @@ func readmeURL(path string) (*source, error) {
 		return nil, fmt.Errorf("unable to parse url: %w", err)
 	}
 
+	// Repository addresses are often pasted with a trailing slash or as the
+	// ".git" clone URL; neither is part of the repository name.
+	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")
+
 	switch {
 	case u.Hostname() == githubURL.Hostname():
 		return findGitHubREADME(u)
