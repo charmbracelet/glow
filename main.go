@@ -498,6 +498,7 @@ func init() {
 	viper.SetDefault("images", true)
 	viper.SetDefault("imageMaxRows", 20)
 	viper.SetDefault("loadRemoteImages", false)
+	_ = viper.BindEnv("loadRemoteImages", "GLOW_LOAD_REMOTE_IMAGES")
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }
