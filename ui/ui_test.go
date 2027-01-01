@@ -1081,3 +1081,36 @@ func TestReloadReturnsToFirstPage(t *testing.T) {
 		})
 	}
 }
+
+// TestStashPagination checks that the listing draws one dot per page as long as
+// they fit, and the page number otherwise.
+func TestStashPagination(t *testing.T) {
+	const width = 40
+	for _, tc := range []struct {
+		pages int
+		dots  bool
+	}{
+		{2, true},
+		{width - stashViewHorizontalPadding, true},
+		{width - stashViewHorizontalPadding + 1, false},
+		{1000, false},
+	} {
+		t.Run(fmt.Sprint(tc.pages), func(t *testing.T) {
+			m := newModel(Config{Path: t.TempDir()}, "").(model)
+			tm, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			m = tm.(model)
+			for range tc.pages * m.stash.paginator().PerPage {
+				m.stash.markdowns = append(m.stash.markdowns, &markdown{Note: "a.md"})
+			}
+			m.stash.updatePagination()
+
+			view := visibleText(m.stash.view())
+			if got := strings.Contains(view, strings.Repeat("•", tc.pages)); got != tc.dots {
+				t.Errorf("dots shown = %v, want %v:\n%s", got, tc.dots, view)
+			}
+			if !tc.dots && strings.Contains(view, "••") {
+				t.Errorf("expected no dots at all:\n%s", view)
+			}
+		})
+	}
+}

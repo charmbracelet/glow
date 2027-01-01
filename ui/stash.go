@@ -709,11 +709,12 @@ func (m stashModel) view() string {
 
 		var pagination string
 		if m.paginator().TotalPages > 1 {
-			pagination = m.paginator().View()
-
 			// If the dot pagination is wider than the width of the window
-			// use the arabic paginator.
-			if ansi.PrintableRuneWidth(pagination) > m.common.width-stashViewHorizontalPadding {
+			// use the arabic paginator. Work out the width without drawing the
+			// dots: there is one per page, which gets slow with many documents.
+			dotsWidth := ansi.PrintableRuneWidth(m.paginator().ActiveDot) +
+				(m.paginator().TotalPages-1)*ansi.PrintableRuneWidth(m.paginator().InactiveDot)
+			if dotsWidth > m.common.width-stashViewHorizontalPadding {
 				// Copy the paginator since m.paginator() returns a pointer to
 				// the active paginator and we don't want to mutate it. In
 				// normal cases, where the paginator is not a pointer, we could
@@ -725,6 +726,8 @@ func (m stashModel) view() string {
 				p := *m.paginator()
 				p.Type = paginator.Arabic
 				pagination = m.common.styles.paginationStyle.Render(p.View())
+			} else {
+				pagination = m.paginator().View()
 			}
 		}
 
