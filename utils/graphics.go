@@ -100,7 +100,7 @@ func protocolFromEnvironment() (ansi.ImageProtocol, bool) {
 		return ansi.ImageProtocolKitty, true
 	case strings.Contains(termVar, "ghostty"), os.Getenv("GHOSTTY_RESOURCES_DIR") != "":
 		return ansi.ImageProtocolKitty, true
-	case os.Getenv("TERM_PROGRAM") == "WezTerm":
+	case os.Getenv("TERM_PROGRAM") == "WezTerm", os.Getenv("TERM_PROGRAM") == "rex":
 		return ansi.ImageProtocolKitty, true
 	case strings.HasPrefix(termVar, "foot"):
 		// foot supports sixel but not the kitty graphics protocol.
