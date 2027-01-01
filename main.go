@@ -234,14 +234,18 @@ func stdinIsPipe() (bool, error) {
 }
 
 func execute(cmd *cobra.Command, args []string) error {
-	// if stdin is a pipe then use stdin for input. note that you can also
-	// explicitly use a - to read from stdin.
-	if yes, err := stdinIsPipe(); err != nil {
-		return err
-	} else if yes {
-		src := &source{reader: os.Stdin}
-		defer src.reader.Close() //nolint:errcheck
-		return executeCLI(cmd, src, os.Stdout)
+	// If stdin is a pipe and no source argument was supplied, use stdin for
+	// input. An explicit source argument always takes precedence, so that a
+	// file passed on the command line is rendered even when something is
+	// piped in. You can also explicitly use a - to read from stdin.
+	if len(args) == 0 {
+		if yes, err := stdinIsPipe(); err != nil {
+			return err
+		} else if yes {
+			src := &source{reader: os.Stdin}
+			defer src.reader.Close() //nolint:errcheck
+			return executeCLI(cmd, src, os.Stdout)
+		}
 	}
 
 	switch len(args) {
