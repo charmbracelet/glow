@@ -222,6 +222,12 @@ func validateOptions(cmd *cobra.Command) error {
 	return nil
 }
 
+// writesToTerminal reports whether w is a terminal.
+func writesToTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
 func stdinIsPipe() (bool, error) {
 	stat, err := os.Stdin.Stat()
 	if err != nil {
@@ -316,6 +322,9 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		!pager && !cmd.Flags().Changed("pager") &&
 		!tui && !cmd.Flags().Changed("tui")
 
+	// Plain output for pipes and files: don't emit any hyperlink sequences.
+	plain := style == styles.NoTTYStyle && !writesToTerminal(w)
+
 	// initialize glamour
 	options := []glamour.TermRendererOption{
 		utils.GlamourStyle(style, isCode),
@@ -323,7 +332,7 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		glamour.WithBaseURL(baseURL),
 		glamour.WithPreservedNewLines(),
 	}
-	if utils.SupportsHyperlinks(os.Environ()) {
+	if !plain && utils.SupportsHyperlinks(os.Environ()) {
 		options = append(options, glamour.WithHyperlinkMode(ansi.HyperlinkModeInline))
 	}
 	if useImages {
@@ -355,6 +364,10 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		return fmt.Errorf("unable to render markdown: %w", err)
 	}
 
+	if plain {
+		// Glamour emits OSC 8 sequences in every style and hyperlink mode.
+		out = utils.StripHyperlinks(out)
+	}
 	out = utils.ApplyTextSizing(out)
 
 	// display

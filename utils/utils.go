@@ -172,3 +172,12 @@ func SupportsHyperlinks(env []string) bool {
 	}
 	return false
 }
+
+var hyperlinkPattern = regexp.MustCompile(`\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)`)
+
+// StripHyperlinks removes OSC 8 hyperlink sequences from s and keeps the text
+// they wrap. Other sequences are kept, as ApplyTextSizing needs the heading
+// markers.
+func StripHyperlinks(s string) string {
+	return hyperlinkPattern.ReplaceAllString(s, "")
+}

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"io"
+	"strings"
 	"testing"
 
 	"charm.land/glow/v3/ui"
 	"github.com/caarlos0/env/v11"
+	"github.com/spf13/cobra"
 )
 
 func TestGlowFlags(t *testing.T) {
@@ -62,5 +66,69 @@ func TestLoadRemoteImagesEnv(t *testing.T) {
 	}
 	if !cfg.LoadRemoteImages {
 		t.Error("expected GLOW_LOAD_REMOTE_IMAGES to enable remote image loading")
+	}
+}
+
+// TestHyperlinksInPipedOutput checks that the notty style writes no escape
+// sequences when the output is not a terminal, and that URLs stay visible.
+func TestHyperlinksInPipedOutput(t *testing.T) {
+	oldStyle, oldWidth, oldPager, oldTUI, oldImages := style, width, pager, tui, images
+	t.Cleanup(func() {
+		style, width, pager, tui, images = oldStyle, oldWidth, oldPager, oldTUI, oldImages
+	})
+	width, pager, tui, images = 80, false, false, false
+	t.Setenv("GLOW_TEXT_SIZING", "off")
+
+	const doc = `[link](https://example.com/link)
+
+![image](https://example.com/image.png)
+
+| table |
+| --- |
+| [cell](https://example.com/cell) |
+`
+	urls := []string{
+		"https://example.com/link",
+		"https://example.com/image.png",
+		"https://example.com/cell",
+	}
+
+	tt := []struct {
+		name        string
+		style       string
+		termProgram string
+		escapes     bool
+	}{
+		{"notty", "notty", "Apple_Terminal", false},
+		{"notty in a terminal with hyperlink support", "notty", "WezTerm", false},
+		{"explicit style", "dark", "Apple_Terminal", true},
+	}
+	for _, v := range tt {
+		t.Run(v.name, func(t *testing.T) {
+			t.Setenv("TERM_PROGRAM", v.termProgram)
+			style = v.style
+
+			var buf bytes.Buffer
+			src := &source{reader: io.NopCloser(strings.NewReader(doc))}
+			if err := executeCLI(&cobra.Command{}, src, &buf); err != nil {
+				t.Fatal(err)
+			}
+			out := buf.String()
+
+			if v.escapes {
+				if !strings.Contains(out, "\x1b]8;") {
+					t.Errorf("expected hyperlink sequences, got %q", out)
+				}
+				return
+			}
+			if strings.Contains(out, "\x1b") {
+				t.Errorf("expected no escape sequences, got %q", out)
+			}
+			for _, u := range urls {
+				if strings.Count(out, u) != 1 {
+					t.Errorf("expected %s once, got %q", u, out)
+				}
+			}
+		})
 	}
 }
