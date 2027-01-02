@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -159,6 +160,9 @@ type pagerModel struct {
 	sentGraphics       map[string]bool
 
 	watcher *fsnotify.Watcher
+
+	// stopWatching stops the current watchFile command, if any.
+	stopWatching context.CancelFunc
 }
 
 func newPagerModel(common *commonModel) pagerModel {
@@ -347,7 +351,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if cmd := m.showContent(msg.content, msg.graphics); cmd != nil {
 			return m, tea.Batch(append(cmds, cmd)...)
 		}
-		cmds = append(cmds, m.watchFile)
+		cmds = append(cmds, m.startWatching())
 
 	// The remote images of the current document have been fetched and
 	// rendered; swap in the content that displays them.
@@ -373,6 +377,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if wasLoading {
 			cmds = append(cmds, m.showStatusMessage(pagerStatusMessage{msg.Error(), true}))
 		}
+		// The file may be missing only for a moment, so keep watching it.
+		cmds = append(cmds, m.startWatching())
 
 	// Keep the loading indicator spinning while the remote images load.
 	case spinner.TickMsg:
@@ -387,7 +393,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.pendingContent != "" {
 			m.setContent(m.pendingContent)
 			m.pendingContent = ""
-			cmds = append(cmds, m.watchFile)
+			cmds = append(cmds, m.startWatching())
 		}
 
 	// The file was changed on disk and we're reloading it
@@ -744,7 +750,21 @@ func (m *pagerModel) initWatcher() {
 	}
 }
 
-func (m *pagerModel) watchFile() tea.Msg {
+// startWatching returns a command that waits for the current document to change.
+// It replaces the previous one: they all read from the same watcher, so one that
+// is left running takes away events from the others.
+func (m *pagerModel) startWatching() tea.Cmd {
+	if m.stopWatching != nil {
+		m.stopWatching()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.stopWatching = cancel
+
+	watched := *m
+	return func() tea.Msg { return watched.watchFile(ctx) }
+}
+
+func (m *pagerModel) watchFile(ctx context.Context) tea.Msg {
 	dir := m.localDir()
 
 	if err := m.watcher.Add(dir); err != nil {
@@ -754,8 +774,11 @@ func (m *pagerModel) watchFile() tea.Msg {
 
 	log.Info("fsnotify watching dir", "dir", dir)
 
-	for {
+	// select picks at random if there is an event as well, so check for the
+	// cancellation first to not take the event away from the next command.
+	for ctx.Err() == nil {
 		select {
+		case <-ctx.Done():
 		case event, ok := <-m.watcher.Events:
 			if !ok || event.Name != m.currentDocument.localPath {
 				continue
@@ -774,9 +797,14 @@ func (m *pagerModel) watchFile() tea.Msg {
 			log.Debug("fsnotify error", "dir", dir, "error", err)
 		}
 	}
+	return nil
 }
 
 func (m *pagerModel) unwatchFile() {
+	if m.stopWatching != nil {
+		m.stopWatching()
+	}
+
 	dir := m.localDir()
 
 	err := m.watcher.Remove(dir)
