@@ -321,7 +321,11 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		utils.GlamourStyle(style, isCode),
 		glamour.WithWordWrap(int(width)), //nolint:gosec
 		glamour.WithBaseURL(baseURL),
-		glamour.WithPreservedNewLines(),
+	}
+	// Keep newlines by default, and only reflow when the user explicitly
+	// turns this off.
+	if preserveNewLines || !viper.IsSet("preserveNewLines") {
+		options = append(options, glamour.WithPreservedNewLines())
 	}
 	if utils.SupportsHyperlinks(os.Environ()) {
 		options = append(options, glamour.WithHyperlinkMode(ansi.HyperlinkModeInline))
