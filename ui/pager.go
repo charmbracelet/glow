@@ -95,6 +95,7 @@ type (
 	// rendered, and remoteImagesPending reports that it was rendered without
 	// its remote images, which the pager then loads in a second pass.
 	contentRenderedMsg struct {
+		source              sourcePane
 		content             string
 		graphics            []string
 		body                string
@@ -122,10 +123,15 @@ const (
 )
 
 type pagerModel struct {
-	common   *commonModel
-	viewport viewport.Model
-	state    pagerState
-	showHelp bool
+	common      *commonModel
+	viewport    viewport.Model
+	source      sourcePane
+	sourceWidth int
+	headings    []int
+	state       pagerState
+	showHelp    bool
+	showSource  bool
+	focusSource bool
 
 	statusMessage      string
 	statusMessageTimer *time.Timer
@@ -158,7 +164,8 @@ type pagerModel struct {
 	remoteImagesLoaded bool
 	sentGraphics       map[string]bool
 
-	watcher *fsnotify.Watcher
+	watcher  *fsnotify.Watcher
+	watching bool
 }
 
 func newPagerModel(common *commonModel) pagerModel {
@@ -181,19 +188,53 @@ func newPagerModel(common *commonModel) pagerModel {
 }
 
 func (m *pagerModel) setSize(w, h int) {
-	m.viewport.SetWidth(w)
-	m.viewport.SetHeight(h - statusBarHeight)
+	previewWidth := w
+	m.sourceWidth = 0
+	if m.showSource && w >= minSplitWidth {
+		previewWidth = w / 2
+		m.sourceWidth = w - previewWidth - 1 // leave a column for the divider
+	}
+	m.viewport.SetWidth(previewWidth)
+	// Wait for the split render before drawing the divider. The previous
+	// preview may still contain headings scaled for the full terminal.
+	if m.source.Width() > 0 {
+		m.source.SetWidth(m.sourceWidth)
+	}
+	h -= statusBarHeight
 
 	if m.showHelp {
 		if pagerHelpHeight == 0 {
 			pagerHelpHeight = strings.Count(m.helpView(), "\n")
 		}
-		m.viewport.SetHeight(m.viewport.Height() - (statusBarHeight + pagerHelpHeight))
+		h -= statusBarHeight + pagerHelpHeight
 	}
+	m.viewport.SetHeight(max(0, h))
+	m.source.SetHeight(max(0, h))
 }
 
 func (m *pagerModel) setContent(s string) {
-	m.viewport.SetContent(s)
+	// Preserve the current section when a new width changes line wrapping.
+	section := m.section()
+	offset := m.viewport.YOffset()
+	lines := strings.Split(s, "\n")
+	headings := renderedHeadings(lines)
+	m.viewport.SetContentLines(lines)
+	if section >= 0 && section < len(headings) {
+		target := headings[section] + offset - m.headings[section]
+		if section+1 < len(headings) {
+			target = min(target, headings[section+1]-1)
+		}
+		m.viewport.SetYOffset(target)
+	}
+	m.headings = headings
+	m.alignSource()
+}
+
+func (m *pagerModel) reflow() tea.Cmd {
+	// Graphics and remote image renders for the old layout are stale.
+	m.pendingContent = ""
+	m.remoteImagesPass++
+	return renderWithGlamour(*m, string(utils.RemoveFrontmatter([]byte(m.currentDocument.Body))))
 }
 
 // setDocument sets the document to display. A different document starts
@@ -237,6 +278,9 @@ func (m *pagerModel) toggleHelp() {
 	if m.viewport.PastBottom() {
 		m.viewport.GotoBottom()
 	}
+	if m.source.PastBottom() {
+		m.source.GotoBottom()
+	}
 }
 
 type pagerStatusMessage struct {
@@ -269,6 +313,13 @@ func (m *pagerModel) unload() {
 	}
 	m.state = pagerStateBrowse
 	m.remoteImagesLoading = false
+	m.showSource = false
+	m.focusSource = false
+	m.source = sourcePane{}
+	m.watching = false
+	m.headings = nil
+	m.pendingContent = ""
+	m.setSize(m.common.width, m.common.height)
 	m.viewport.SetContent("")
 	m.viewport.SetYOffset(0)
 	m.unwatchFile()
@@ -280,6 +331,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		cmds []tea.Cmd
 	)
 
+	section := m.section()
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -288,16 +340,27 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.state = pagerStateBrowse
 				return m, nil
 			}
+		case "s":
+			if !m.common.cfg.GlamourEnabled || !utils.IsMarkdownFile(m.currentDocument.Note) {
+				return m, nil
+			}
+			if m.common.width < minSplitWidth {
+				cmd := m.showStatusMessage(pagerStatusMessage{message: fmt.Sprintf("Source needs %d columns", minSplitWidth)})
+				return m, cmd
+			}
+			m.showSource = !m.showSource
+			m.focusSource = false
+			m.setSize(m.common.width, m.common.height)
+			cmd := m.reflow()
+			return m, cmd
+		case keyTab:
+			if m.source.Width() > 0 {
+				m.focusSource = !m.focusSource
+			}
 		case "home", "g":
-			m.viewport.GotoTop()
+			m.activeViewport().GotoTop()
 		case "end", "G":
-			m.viewport.GotoBottom()
-
-		case "d":
-			m.viewport.HalfPageDown()
-
-		case "u":
-			m.viewport.HalfPageUp()
+			m.activeViewport().GotoBottom()
 
 		case "e":
 			lineno := int(math.RoundToEven(float64(m.viewport.TotalLineCount()) * m.viewport.ScrollPercent()))
@@ -329,11 +392,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	case contentRenderedMsg:
 		log.Info("content rendered", "state", m.state)
 
-		if msg.width != m.viewport.Width() {
+		if msg.width != m.viewport.Width() || msg.source.Width() != m.sourceWidth {
 			// Rendered before a resize; the render for the new size follows.
 			return m, nil
 		}
 
+		m.source = msg.source
+		m.source.SetHeight(m.viewport.Height())
 		if msg.remoteImagesPending {
 			// The remote images are still being fetched; the content shown
 			// in the meantime is the text without them. Start the second
@@ -344,10 +409,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				loadRemoteImagesCmd(m, msg.body, m.remoteImagesPass))
 		}
 
-		if cmd := m.showContent(msg.content, msg.graphics); cmd != nil {
-			return m, tea.Batch(append(cmds, cmd)...)
+		// Reflowing the same file must not start another watcher.
+		if !m.watching && m.currentDocument.localPath != "" {
+			m.watching = true
+			cmds = append(cmds, m.watchFile)
 		}
-		cmds = append(cmds, m.watchFile)
+		cmds = append(cmds, m.showContent(msg.content, msg.graphics))
 
 	// The remote images of the current document have been fetched and
 	// rendered; swap in the content that displays them.
@@ -387,11 +454,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.pendingContent != "" {
 			m.setContent(m.pendingContent)
 			m.pendingContent = ""
-			cmds = append(cmds, m.watchFile)
 		}
 
 	// The file was changed on disk and we're reloading it
 	case reloadMsg:
+		m.watching = false
 		return m, loadLocalMarkdown(&m.currentDocument)
 
 	// We've finished editing the document, potentially making changes. Let's
@@ -403,15 +470,18 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// We've received terminal dimensions, either for the first time or
 	// after a resize
 	case tea.WindowSizeMsg:
-		// Remote images being fetched for the old size are stale now.
-		m.remoteImagesPass++
-		return m, renderWithGlamour(m, m.currentDocument.Body)
+		cmd := m.reflow()
+		return m, cmd
 
 	case statusMessageTimeoutMsg:
 		m.state = pagerStateBrowse
 	}
 
-	m.viewport, cmd = m.viewport.Update(msg)
+	vp := m.activeViewport()
+	*vp, cmd = vp.Update(msg)
+	if m.section() != section {
+		m.alignSource()
+	}
 	cmds = append(cmds, cmd)
 
 	return m, tea.Batch(cmds...)
@@ -426,7 +496,11 @@ func (m pagerModel) View() string {
 	// and the lines it doesn't cover would keep the previous frame on screen.
 	// Fill the gap so the bar always stays at the bottom.
 	content := m.viewport.View()
-	if missing := m.common.height - statusBarHeight - (strings.Count(content, "\n") + 1); m.common.height > 0 && missing > 0 {
+	if m.source.Width() > 0 && m.viewport.Height() > 0 {
+		divider := strings.Repeat("│\n", m.viewport.Height()-1) + "│"
+		content = lipgloss.JoinHorizontal(lipgloss.Top, content, divider, m.source.View())
+	}
+	if missing := m.common.height - statusBarHeight - (strings.Count(content, "\n") + 1); !m.showHelp && missing > 0 {
 		content += strings.Repeat("\n", missing)
 	}
 	fmt.Fprint(&b, content+"\n")
@@ -455,7 +529,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	logo := glowLogoView(m.common.styles)
 
 	// Scroll percent
-	percent := math.Max(minPercent, math.Min(maxPercent, m.viewport.ScrollPercent()))
+	percent := math.Max(minPercent, math.Min(maxPercent, m.activeViewport().ScrollPercent()))
 	scrollPercent := fmt.Sprintf(" %3.f%% ", percent*percentToStringMagnitude)
 	if showStatusMessage {
 		scrollPercent = styles.statusBarMessageScrollPosStyle(scrollPercent)
@@ -464,11 +538,18 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	}
 
 	// "Help" note
-	var helpNote string
+	helpNote := " ? Help "
+	if m.source.Width() > 0 {
+		pane := "Preview"
+		if m.focusSource {
+			pane = "Source"
+		}
+		helpNote = " " + pane + "  tab Switch  s Close " + helpNote
+	}
 	if showStatusMessage {
-		helpNote = styles.statusBarMessageHelpStyle(" ? Help ")
+		helpNote = styles.statusBarMessageHelpStyle(helpNote)
 	} else {
-		helpNote = styles.statusBarHelpStyle(" ? Help ")
+		helpNote = styles.statusBarHelpStyle(helpNote)
 	}
 
 	// Note
@@ -541,11 +622,9 @@ func (m pagerModel) helpView() (s string) {
 	s += "b/pgup   page up             " + col1[2] + "\n"
 	s += "f/pgdn   page down           " + col1[3] + "\n"
 	s += "u        ½ page up           " + col1[4] + "\n"
-	s += "d        ½ page down         "
-
-	if len(col1) > 5 {
-		s += col1[5]
-	}
+	s += "d        ½ page down         " + col1[5] + "\n"
+	s += "s        toggle source       " + col1[6] + "\n"
+	s += "tab      switch pane"
 
 	s = indent(s, 2)
 
@@ -589,7 +668,13 @@ func renderContent(m pagerModel, md string, remote, pending bool) tea.Cmd {
 			log.Error("error rendering with Glamour", "error", err)
 			return errMsg{err}
 		}
+		// Parse and wrap the source off the UI thread, only in split view.
+		var source sourcePane
+		if m.sourceWidth > 0 {
+			source = newSourcePane(md, m.sourceWidth)
+		}
 		return contentRenderedMsg{
+			source:              source,
 			content:             s,
 			graphics:            graphics,
 			body:                md,
@@ -640,10 +725,12 @@ func glamourRender(m pagerModel, markdown string, loadRemoteImages bool) (string
 	width := max(0, min(int(m.common.cfg.GlamourMaxWidth), m.viewport.Width())) //nolint:gosec
 	if isCode {
 		width = 0
+	} else if width == 0 && m.sourceWidth > 0 {
+		width = m.viewport.Width()
 	}
 
 	options := []glamour.TermRendererOption{
-		utils.GlamourStyle(m.common.cfg.GlamourStyle, isCode),
+		utils.GlamourStyleWithHeadings(m.common.cfg.GlamourStyle, isCode, headingMarker, m.sourceWidth == 0),
 		glamour.WithWordWrap(width),
 	}
 

@@ -73,18 +73,37 @@ func IsMarkdownFile(filename string) bool {
 
 // GlamourStyle returns a glamour.TermRendererOption based on the given style.
 func GlamourStyle(style string, isCode bool) glamour.TermRendererOption {
+	return GlamourStyleWithHeadings(style, isCode, "", true)
+}
+
+// GlamourStyleWithHeadings optionally prefixes each rendered heading with a
+// marker so the pager can locate headings after line wrapping. A caller that
+// lays out columns can disable text sizing, which changes terminal cell widths.
+func GlamourStyleWithHeadings(style string, isCode bool, marker string, allowSizing bool) glamour.TermRendererOption {
 	return func(tr *glamour.TermRenderer) error {
 		styleConfig, err := styleConfigFor(style, isCode)
 		if err != nil {
 			return err
 		}
-		if !isCode && TextSizingEnabled() {
+		if !isCode && allowSizing && TextSizingEnabled() {
 			AddHeadingSizeMarkers(&styleConfig)
+		}
+		if !isCode && marker != "" {
+			markHeadings(&styleConfig, marker)
 		}
 		if err := glamour.WithStyles(styleConfig)(tr); err != nil {
 			return fmt.Errorf("glamour: error applying styles: %w", err)
 		}
 		return nil
+	}
+}
+
+func markHeadings(cfg *ansi.StyleConfig, marker string) {
+	for _, h := range []*ansi.StyleBlock{&cfg.H1, &cfg.H2, &cfg.H3, &cfg.H4, &cfg.H5, &cfg.H6} {
+		if h.Prefix == "" {
+			h.Prefix = cfg.Heading.Prefix
+		}
+		h.Prefix = marker + h.Prefix
 	}
 }
 
