@@ -888,3 +888,123 @@ func TestPagerResizeKeepsImages(t *testing.T) {
 		t.Error("expected the content to be shown without rewriting its graphics")
 	}
 }
+
+func runBatchCmds(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		var msgs []tea.Msg
+		for _, c := range batch {
+			msgs = append(msgs, runBatchCmds(c)...)
+		}
+		return msgs
+	}
+	if msg == nil {
+		return nil
+	}
+	return []tea.Msg{msg}
+}
+
+// TestStashEndKeyOnEmptyList checks that pressing G or end while no documents
+// are listed keeps page and cursor non-negative so that adding documents,
+// rendering the view, and pressing enter do not panic.
+func TestStashEndKeyOnEmptyList(t *testing.T) {
+	mdPath := writeTestDocument(t, "# Hello\n")
+
+	keys := []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{"G", tea.KeyPressMsg{Code: 'G', Text: "G"}},
+		{"end", tea.KeyPressMsg{Code: tea.KeyEnd}},
+	}
+
+	for _, tc := range keys {
+		t.Run("sized/"+tc.name, func(t *testing.T) {
+			common := commonModel{styles: newStyles(true)}
+			m := newStashModel(&common)
+			m.setSize(80, 24)
+
+			m, _ = m.update(tc.key)
+			if m.cursor() < 0 {
+				t.Fatalf("expected non-negative cursor on empty list, got %d", m.cursor())
+			}
+			if m.paginator().Page < 0 {
+				t.Fatalf("expected non-negative page on empty list, got %d", m.paginator().Page)
+			}
+
+			m.addMarkdowns(&markdown{localPath: mdPath, Note: "test.md"})
+			if got := m.selectedMarkdown(); got == nil {
+				t.Fatal("expected first document to be selected after loading")
+			}
+
+			m, cmd := m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if m.viewState != stashStateLoadingDocument {
+				t.Fatalf("expected stashStateLoadingDocument, got %v", m.viewState)
+			}
+			msgs := runBatchCmds(cmd)
+			var loaded bool
+			for _, msg := range msgs {
+				if fetched, ok := msg.(fetchedMarkdownMsg); ok && fetched.localPath == mdPath {
+					loaded = true
+				}
+			}
+			if !loaded {
+				t.Errorf("expected fetchedMarkdownMsg for %q, got %#v", mdPath, msgs)
+			}
+		})
+
+		t.Run("unsized/"+tc.name, func(t *testing.T) {
+			common := commonModel{styles: newStyles(true)}
+			m := newStashModel(&common)
+
+			// Before the first WindowSizeMsg, TotalPages is 0.
+			m, _ = m.update(tc.key)
+			if m.paginator().Page < 0 {
+				t.Fatalf("expected non-negative page before sizing, got %d", m.paginator().Page)
+			}
+			if m.cursor() < 0 {
+				t.Fatalf("expected non-negative cursor before sizing, got %d", m.cursor())
+			}
+
+			m.addMarkdowns(&markdown{localPath: mdPath, Note: "test.md"})
+			if got := m.view(); !strings.Contains(got, "test.md") {
+				t.Errorf("expected view to contain test.md, got %q", got)
+			}
+		})
+	}
+}
+
+// TestStashEnterWithNilSelection checks that pressing enter when the cursor
+// points past the visible documents does not enter loading state or panic.
+func TestStashEnterWithNilSelection(t *testing.T) {
+	mdPath := writeTestDocument(t, "# Doc\n")
+
+	common := commonModel{styles: newStyles(true)}
+	m := newStashModel(&common)
+	// Height 18 -> availableHeight = 18 - 5 - 1 - 3 = 9 -> PerPage = 3.
+	m.setSize(80, 18)
+	for range 6 {
+		m.addMarkdowns(&markdown{localPath: mdPath, Note: "doc.md"})
+	}
+
+	// Select the last document on page 1 (index 5: page=1, cursor=2).
+	m.paginator().Page = 1
+	m.setCursor(2)
+	if m.selectedMarkdown() == nil {
+		t.Fatal("expected test setup to have a valid selection")
+	}
+
+	// Grow the terminal so PerPage increases to 4 while Page stays 1.
+	// Without clamping cursor, markdownIndex() is 1*4 + 2 = 6 >= 6.
+	m.setSize(80, 21)
+
+	m, cmd := m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.selectedMarkdown() == nil && m.viewState == stashStateLoadingDocument {
+		t.Fatal("entered loading state with nil selection")
+	}
+	// Running any returned commands must not panic.
+	_ = runBatchCmds(cmd)
+}

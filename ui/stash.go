@@ -257,7 +257,9 @@ func (m *stashModel) updatePagination() {
 	}
 
 	// Make sure the page stays in bounds
-	if m.paginator().Page >= m.paginator().TotalPages-1 {
+	if m.paginator().Page < 0 {
+		m.paginator().Page = 0
+	} else if m.paginator().Page >= m.paginator().TotalPages-1 {
 		m.paginator().Page = max(0, m.paginator().TotalPages-1)
 	}
 }
@@ -320,7 +322,7 @@ func (m *stashModel) hideStatusMessage() {
 
 func (m *stashModel) moveCursorUp() {
 	m.setCursor(m.cursor() - 1)
-	if m.cursor() < 0 && m.paginator().Page == 0 {
+	if m.cursor() < 0 && m.paginator().Page <= 0 {
 		// Stop
 		m.setCursor(0)
 		return
@@ -332,7 +334,7 @@ func (m *stashModel) moveCursorUp() {
 	// Go to previous page
 	m.paginator().PrevPage()
 
-	m.setCursor(m.paginator().ItemsOnPage(len(m.getVisibleMarkdowns())) - 1)
+	m.setCursor(max(0, m.paginator().ItemsOnPage(len(m.getVisibleMarkdowns()))-1))
 }
 
 func (m *stashModel) moveCursorDown() {
@@ -356,7 +358,7 @@ func (m *stashModel) moveCursorDown() {
 		m.setCursor(0)
 		return
 	}
-	m.setCursor(itemsOnPage - 1)
+	m.setCursor(max(0, itemsOnPage-1))
 }
 
 // INIT
@@ -474,8 +476,8 @@ func (m *stashModel) handleDocumentBrowsing(msg tea.Msg) tea.Cmd {
 
 		// Go to the very end
 		case "end", "G":
-			m.paginator().Page = m.paginator().TotalPages - 1
-			m.setCursor(m.paginator().ItemsOnPage(numDocs) - 1)
+			m.paginator().Page = max(0, m.paginator().TotalPages-1)
+			m.setCursor(max(0, m.paginator().ItemsOnPage(numDocs)-1))
 
 		// Clear filter (if applicable)
 		case keyEsc:
@@ -531,6 +533,9 @@ func (m *stashModel) handleDocumentBrowsing(msg tea.Msg) tea.Cmd {
 			// Load the document from the server. We'll handle the message
 			// that comes back in the main update function.
 			md := m.selectedMarkdown()
+			if md == nil {
+				break
+			}
 			cmds = append(cmds, m.openMarkdown(md))
 
 		// Filter your notes
@@ -584,7 +589,9 @@ func (m *stashModel) handleDocumentBrowsing(msg tea.Msg) tea.Cmd {
 
 	// Keep the index in bounds when paginating
 	itemsOnPage := m.paginator().ItemsOnPage(len(m.getVisibleMarkdowns()))
-	if m.cursor() > itemsOnPage-1 {
+	if m.cursor() < 0 {
+		m.setCursor(0)
+	} else if m.cursor() > itemsOnPage-1 {
 		m.setCursor(max(0, itemsOnPage-1))
 	}
 
