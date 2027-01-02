@@ -22,6 +22,12 @@ const (
 
 	markerPrefix = "\x1b]6666;"
 	markerClose  = markerPrefix + "0" + osc66ST
+
+	// Probe with the same OSC 66 form writeOSC66 emits in the output.
+	// Terminals may implement some forms but not others (e.g. foot
+	// supports w= but not s=), so probing with a different form
+	// reports support for sequences the renderer never sends.
+	probeText = "\r\x1b[6n\x1b]66;s=2; \a\x1b[6n\r"
 )
 
 var textSizingEnabled = sync.OnceValue(detectTextSizing)
@@ -79,7 +85,7 @@ func probeTextSizing() (supported, decisive bool) {
 	}
 	defer func() { _ = reader.Close() }()
 
-	if _, err := io.WriteString(tty, "\r\x1b[6n\x1b]66;w=2; \a\x1b[6n\r"); err != nil {
+	if _, err := io.WriteString(tty, probeText); err != nil {
 		return false, false
 	}
 
