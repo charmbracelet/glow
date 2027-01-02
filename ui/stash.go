@@ -193,6 +193,7 @@ func (m stashModel) shouldSpin() bool {
 }
 
 func (m *stashModel) setSize(width, height int) {
+	selected := m.markdownIndex()
 	m.common.width = width
 	m.common.height = height
 
@@ -201,6 +202,11 @@ func (m *stashModel) setSize(width, height int) {
 	))
 
 	m.updatePagination()
+	// The same document may move to another page when the page size changes.
+	selected = max(0, min(selected, len(m.getVisibleMarkdowns())-1))
+	page := m.paginator()
+	page.Page = selected / page.PerPage
+	m.setCursor(selected % page.PerPage)
 }
 
 func (m *stashModel) resetFiltering() {
