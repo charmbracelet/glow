@@ -10,6 +10,7 @@ func TestSupportsHyperlinks(t *testing.T) {
 	}{
 		{"rio", []string{"TERM_PROGRAM=rio"}, true},
 		{"rex", []string{"TERM_PROGRAM=rex"}, true},
+		{"witty", []string{"TERM_PROGRAM=witty"}, true},
 		{"wezterm", []string{"TERM_PROGRAM=WezTerm"}, true},
 		{"windows terminal", []string{"WT_SESSION=1"}, true},
 		{"konsole", []string{"KONSOLE_VERSION=1"}, true},
