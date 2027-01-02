@@ -40,6 +40,12 @@ func TestProtocolFromEnvironment(t *testing.T) {
 			known:    true,
 		},
 		{
+			name:     "rex via TERM_PROGRAM",
+			env:      map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "rex"},
+			protocol: ansi.ImageProtocolKitty,
+			known:    true,
+		},
+		{
 			name:     "ghostty via TERM",
 			env:      map[string]string{"TERM": "ghostty"},
 			protocol: ansi.ImageProtocolKitty,
