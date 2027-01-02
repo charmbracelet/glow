@@ -292,22 +292,22 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 
 	b = utils.RemoveFrontmatter(b)
 
-	// render
-	var baseURL string
-	if isURL(src.URL) {
-		if u, err := url.ParseRequestURI(src.URL); err == nil {
-			u.Path = filepath.Dir(u.Path)
-			baseURL = u.String() + "/"
-		}
-	} else {
+	// Glamour resolves relative links against the document URL, including
+	// the filename for fragment-only links.
+	baseURL := src.URL
+	filename := src.URL
+	if !isURL(src.URL) {
 		// Resolve image URLs relative to the document's directory. This
 		// uses a file:// URL so that relative references also resolve on
 		// platforms where absolute paths are no valid URL paths, like
 		// Windows.
 		baseURL = utils.FileBaseURL(src.URL)
+	} else if u, err := url.Parse(src.URL); err == nil {
+		// A query or fragment is not part of the file extension.
+		filename = u.Path
 	}
 
-	isCode := !utils.IsMarkdownFile(src.URL)
+	isCode := !utils.IsMarkdownFile(filename)
 
 	// Only the direct output mode can display graphics protocol sequences:
 	// external pagers redraw text themselves and the TUI detects graphics
@@ -345,9 +345,8 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 	}
 
 	content := string(b)
-	ext := filepath.Ext(src.URL)
 	if isCode {
-		content = utils.WrapCodeBlock(string(b), ext)
+		content = utils.WrapCodeBlock(content, filepath.Ext(filename))
 	}
 
 	out, err := r.Render(content)
