@@ -217,11 +217,17 @@ to find more styles. Or [make your own](https://github.com/charmbracelet/glamour
 
 ## The Config File
 
-If you find yourself supplying the same flags to `glow` all the time, it's
-probably a good idea to create a config file. Run `glow config`, which will open
-it in your favorite $EDITOR. Alternatively you can manually put a file named
-`glow.yml` in the default config path of you platform. If you're not sure where
-that is, please refer to `glow --help`.
+Run `glow config` to create or open your configuration file in the editor set
+by the `EDITOR` environment variable. If the default editor is unavailable on
+Windows, set one explicitly. For example, in PowerShell:
+
+```powershell
+$env:EDITOR = 'notepad'
+glow config
+```
+
+Alternatively, create `glow.yml` in the default config path for your platform.
+Run `glow --help` to see that path.
 
 Here's an example config:
 
