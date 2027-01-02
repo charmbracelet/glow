@@ -19,6 +19,10 @@ import (
 const (
 	statusMessageTimeout = time.Second * 3 // how long to show status messages like "stashed!"
 	ellipsis             = "…"
+
+	// How long to collect local files before adding them to the file listing.
+	// One frame at 60 FPS is short enough for the list to still fill up live.
+	localFileBatchInterval = time.Second / 60
 )
 
 var markdownExtensions = []string{
@@ -64,7 +68,13 @@ type (
 )
 
 type (
-	foundLocalFileMsg       gitcha.SearchResult
+	// foundLocalFilesMsg holds the files a search found since the previous
+	// message. finder identifies the search, so that files of a search which
+	// was restarted in the meantime can be dropped.
+	foundLocalFilesMsg struct {
+		finder chan gitcha.SearchResult
+		files  []gitcha.SearchResult
+	}
 	localFileSearchFinished struct{}
 	statusMessageTimeoutMsg applicationContext
 )
@@ -251,6 +261,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, cmd
 				}
 				m.stash.markdowns = nil
+				m.stash.paginator().Page = 0
+				m.localFileFinder = nil
 				return m, m.Init()
 			}
 
@@ -292,7 +304,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case initLocalFileSearchMsg:
 		m.localFileFinder = msg.ch
 		m.common.cwd = msg.cwd
-		cmds = append(cmds, findNextLocalFile(m))
+		cmds = append(cmds, findNextLocalFiles(m))
 
 	case fetchedMarkdownMsg:
 		// We've loaded a markdown file's contents for rendering
@@ -324,16 +336,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stash = stashModel
 		return m, cmd
 
-	case foundLocalFileMsg:
-		newMd := localFileToMarkdown(m.common.cwd, gitcha.SearchResult(msg))
-		m.stash.addMarkdowns(newMd)
-		if m.stash.filterApplied() {
-			newMd.buildFilterValue()
+	case foundLocalFilesMsg:
+		if msg.finder != m.localFileFinder {
+			// The list was reloaded; the new search finds these files again.
+			return m, nil
 		}
+		newMds := make([]*markdown, 0, len(msg.files))
+		for _, file := range msg.files {
+			newMd := localFileToMarkdown(m.common.cwd, file)
+			if m.stash.filterApplied() {
+				newMd.buildFilterValue()
+			}
+			newMds = append(newMds, newMd)
+		}
+		m.stash.addMarkdowns(newMds...)
 		if m.stash.shouldUpdateFilter() {
 			cmds = append(cmds, filterMarkdowns(m.stash))
 		}
-		cmds = append(cmds, findNextLocalFile(m))
+		cmds = append(cmds, findNextLocalFiles(m))
 
 	case filteredMarkdownMsg:
 		if m.state == stateShowDocument {
@@ -438,17 +458,35 @@ func findLocalFiles(m commonModel) tea.Cmd {
 	}
 }
 
-func findNextLocalFile(m model) tea.Cmd {
+// findNextLocalFiles waits for the search to find a file, and then collects the
+// ones that follow shortly after. Updating and drawing the file listing takes
+// longer than finding a file, so doing that for each file is slow in folders
+// with many of them.
+func findNextLocalFiles(m model) tea.Cmd {
+	finder := m.localFileFinder
 	return func() tea.Msg {
-		res, ok := <-m.localFileFinder
-
-		if ok {
-			// Okay now find the next one
-			return foundLocalFileMsg(res)
+		res, ok := <-finder
+		if !ok {
+			// We're done
+			log.Debug("local file search finished")
+			return localFileSearchFinished{}
 		}
-		// We're done
-		log.Debug("local file search finished")
-		return localFileSearchFinished{}
+
+		files := []gitcha.SearchResult{res}
+		timeout := time.After(localFileBatchInterval)
+		for {
+			select {
+			case res, ok := <-finder:
+				if !ok {
+					// The next call reports that the search is finished.
+					return foundLocalFilesMsg{finder, files}
+				}
+				files = append(files, res)
+			case <-timeout:
+				// Okay now find the next ones
+				return foundLocalFilesMsg{finder, files}
+			}
+		}
 	}
 }
 

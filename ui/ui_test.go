@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -15,10 +16,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2/ansi"
+	"github.com/muesli/gitcha"
 )
 
 // TestStripAbsolutePath checks that local documents get display names
@@ -886,5 +889,228 @@ func TestPagerResizeKeepsImages(t *testing.T) {
 	m, _ = m.update(render())
 	if m.pendingContent != "" || !strings.ContainsRune(m.viewport.GetContent(), kittyPlaceholder) {
 		t.Error("expected the content to be shown without rewriting its graphics")
+	}
+}
+
+// filteredListing returns a model showing a listing of n documents, all of
+// which match the filter that's applied.
+func filteredListing(t *testing.T, n int) model {
+	t.Helper()
+
+	tm := newModel(Config{Path: t.TempDir()}, "")
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 16})
+	m := tm.(model)
+	m.stash.addMarkdowns(testMarkdowns(n)...)
+	for _, key := range []tea.KeyPressMsg{
+		{Code: '/', Text: "/"},
+		{Code: 'a', Text: "a"},
+		{Code: tea.KeyEnter},
+	} {
+		tm, _ = m.Update(key)
+		m = tm.(model)
+	}
+	tm, _ = m.Update(filterMarkdowns(m.stash)())
+	return tm.(model)
+}
+
+func testMarkdowns(n int) []*markdown {
+	mds := make([]*markdown, n)
+	for i := range mds {
+		mds[i] = &markdown{Note: fmt.Sprintf("a%03d.md", i)}
+	}
+	return mds
+}
+
+// TestFilterResultUpdatesPagination checks that the pages match the documents
+// shown after the result of a filter arrived. The listing used to panic when
+// there were fewer documents than before and the last page was gone.
+func TestFilterResultUpdatesPagination(t *testing.T) {
+	for _, tc := range []struct{ before, after int }{
+		{40, 1},
+		{40, 0},
+		{4, 40},
+	} {
+		t.Run(fmt.Sprintf("%d to %d", tc.before, tc.after), func(t *testing.T) {
+			tm, _ := filteredListing(t, tc.before).Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+			tm, _ = tm.Update(filteredMarkdownMsg(testMarkdowns(tc.after)))
+			tm.View()
+
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+			if got := tm.(model).stash.markdownIndex(); tc.after > 0 && got != tc.after-1 {
+				t.Errorf("expected to reach the last document, got index %d", got)
+			}
+		})
+	}
+}
+
+// writeTestListing creates the given files in a temporary directory and
+// returns the path of the directory and the results a search for them yields.
+func writeTestListing(t *testing.T, names ...string) (string, []gitcha.SearchResult) {
+	t.Helper()
+
+	dir := t.TempDir()
+	results := make([]gitcha.SearchResult, 0, len(names))
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("# Hello\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, gitcha.SearchResult{Path: path, Info: info})
+	}
+	return dir, results
+}
+
+func notes(mds []*markdown) string {
+	s := make([]string, 0, len(mds))
+	for _, md := range mds {
+		s = append(s, md.Note)
+	}
+	return strings.Join(s, " ")
+}
+
+// TestLocalFilesAreAddedInBatches checks that files found in quick succession
+// reach the listing in a single update, sorted, that they don't wait for a
+// search that takes longer, and that the end of the search is still reported.
+func TestLocalFilesAreAddedInBatches(t *testing.T) {
+	dir, results := writeTestListing(t, "c.md", "a.md", "b.md", "d.md")
+	// Created outside of the bubble, as it starts a file watcher.
+	m := newModel(Config{Path: dir}, "").(model)
+
+	synctest.Test(t, func(t *testing.T) {
+		finder := make(chan gitcha.SearchResult)
+		go func() {
+			defer close(finder)
+			for _, res := range results[:3] {
+				finder <- res
+				time.Sleep(localFileBatchInterval / 4)
+			}
+			time.Sleep(time.Minute)
+			finder <- results[3]
+		}()
+
+		tm, _ := m.Update(initLocalFileSearchMsg{ch: finder, cwd: dir})
+		for _, want := range []string{"a.md b.md c.md", "a.md b.md c.md d.md"} {
+			tm, _ = tm.Update(findNextLocalFiles(tm.(model))())
+			if got := notes(tm.(model).stash.markdowns); got != want {
+				t.Errorf("expected %q, got %q", want, got)
+			}
+		}
+		if msg := findNextLocalFiles(tm.(model))(); msg != (localFileSearchFinished{}) {
+			t.Errorf("expected localFileSearchFinished, got %T", msg)
+		}
+	})
+}
+
+// TestBatchUpdatesFilter checks that the filter is applied to files that are
+// found while it's active.
+func TestBatchUpdatesFilter(t *testing.T) {
+	dir, results := writeTestListing(t, "abc.md", "b.md", "xa.md")
+	finder := make(chan gitcha.SearchResult)
+	close(finder)
+
+	m := filteredListing(t, 2)
+	m.localFileFinder = finder
+	m.common.cwd = dir
+	tm, cmd := m.Update(foundLocalFilesMsg{finder, results})
+	for _, cmd := range cmd().(tea.BatchMsg) {
+		tm, _ = tm.Update(cmd())
+	}
+	m = tm.(model)
+	if got, want := notes(m.stash.getVisibleMarkdowns()), "abc.md a000.md a001.md xa.md"; got != want {
+		t.Errorf("expected %q, got %q", want, got)
+	}
+}
+
+// TestReloadDropsFilesOfPreviousSearch checks that files still on their way
+// when the listing is reloaded aren't listed twice.
+func TestReloadDropsFilesOfPreviousSearch(t *testing.T) {
+	dir, results := writeTestListing(t, "a.md", "b.md")
+	m := newModel(Config{Path: dir}, "").(model)
+	m.localFileFinder = make(chan gitcha.SearchResult)
+	inFlight := foundLocalFilesMsg{m.localFileFinder, results}
+
+	tm, _ := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	tm, cmd := tm.Update(inFlight)
+	if cmd != nil {
+		t.Error("expected the previous search not to be continued")
+	}
+	if got := notes(tm.(model).stash.markdowns); got != "" {
+		t.Errorf("expected no files of the previous search, got %q", got)
+	}
+
+	finder := make(chan gitcha.SearchResult)
+	tm, _ = tm.Update(initLocalFileSearchMsg{ch: finder, cwd: dir})
+	tm, _ = tm.Update(foundLocalFilesMsg{finder, results})
+	if got := notes(tm.(model).stash.markdowns); got != "a.md b.md" {
+		t.Errorf("expected each file once, got %q", got)
+	}
+}
+
+// TestReloadReturnsToFirstPage checks that reloading the listing starts over
+// at the top, no matter how many files the new search finds at once.
+func TestReloadReturnsToFirstPage(t *testing.T) {
+	dir, results := writeTestListing(t, "a.md", "b.md", "c.md", "d.md", "e.md", "f.md")
+	finder := make(chan gitcha.SearchResult)
+
+	unfiltered := filteredListing(t, 40)
+	unfiltered.stash.resetFiltering()
+	for name, m := range map[string]model{
+		"unfiltered": unfiltered,
+		"filtered":   filteredListing(t, 40),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tm, _ := m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+			if got := tm.(model).stash.markdownIndex(); got != 39 {
+				t.Fatalf("expected the last file to be selected, got index %d", got)
+			}
+			for _, msg := range []tea.Msg{
+				tea.KeyPressMsg{Code: 'r', Text: "r"},
+				initLocalFileSearchMsg{ch: finder, cwd: dir},
+				foundLocalFilesMsg{finder, results},
+				filteredMarkdownMsg(testMarkdowns(40)),
+			} {
+				tm, _ = tm.Update(msg)
+			}
+			if got := tm.(model).stash.markdownIndex(); got != 0 {
+				t.Errorf("expected the first file to be selected, got index %d", got)
+			}
+		})
+	}
+}
+
+// TestStashPagination checks that the listing draws one dot per page as long as
+// they fit, and the page number otherwise.
+func TestStashPagination(t *testing.T) {
+	const width = 40
+	for _, tc := range []struct {
+		pages int
+		dots  bool
+	}{
+		{2, true},
+		{width - stashViewHorizontalPadding, true},
+		{width - stashViewHorizontalPadding + 1, false},
+		{1000, false},
+	} {
+		t.Run(fmt.Sprint(tc.pages), func(t *testing.T) {
+			m := newModel(Config{Path: t.TempDir()}, "").(model)
+			tm, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			m = tm.(model)
+			for range tc.pages * m.stash.paginator().PerPage {
+				m.stash.markdowns = append(m.stash.markdowns, &markdown{Note: "a.md"})
+			}
+			m.stash.updatePagination()
+
+			view := visibleText(m.stash.view())
+			if got := strings.Contains(view, strings.Repeat("•", tc.pages)); got != tc.dots {
+				t.Errorf("dots shown = %v, want %v:\n%s", got, tc.dots, view)
+			}
+			if !tc.dots && strings.Contains(view, "••") {
+				t.Errorf("expected no dots at all:\n%s", view)
+			}
+		})
 	}
 }
