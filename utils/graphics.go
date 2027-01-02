@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -237,26 +238,46 @@ func hasDA1Response(data []byte) bool {
 // parseQueryResponse reports whether the terminal's query response indicates
 // support for the kitty graphics protocol and sixel graphics.
 func parseQueryResponse(resp string) (hasKitty, hasSixel bool) {
-	// The kitty graphics protocol responds with _Gi=<id>;OK.
-	for _, part := range strings.Split(resp, "\x1b_G") {
-		options, payload, _ := strings.Cut(part, ";")
-		if strings.Contains(options, "i="+strconv.Itoa(kittyQueryID)) &&
-			strings.HasPrefix(payload, "OK") {
-			hasKitty = true
+	// The kitty graphics protocol responds with ESC _ G <options> ; OK ESC \.
+	queryID := "i=" + strconv.Itoa(kittyQueryID)
+	if _, after, ok := strings.Cut(resp, "\x1b_G"); ok {
+		for _, part := range strings.Split(after, "\x1b_G") {
+			body, _, _ := strings.Cut(part, "\x1b\\")
+			options, payload, hasSep := strings.Cut(body, ";")
+			if !hasSep || !strings.HasPrefix(payload, "OK") {
+				continue
+			}
+			if slices.Contains(strings.Split(options, ","), queryID) {
+				hasKitty = true
+			}
 		}
 	}
 	// DA1 responses are ESC [ ? <attrs> c, where attribute 4 indicates sixel
 	// support.
-	for _, part := range strings.Split(resp, "\x1b[?") {
-		attrs, ok := strings.CutSuffix(part, "c")
-		if !ok {
-			continue
-		}
-		for _, attr := range strings.Split(attrs, ";") {
-			if attr == "4" {
+	if _, after, ok := strings.Cut(resp, "\x1b[?"); ok {
+		for _, part := range strings.Split(after, "\x1b[?") {
+			attrs, _, ok := strings.Cut(part, "c")
+			if !ok || !isDA1Attrs(attrs) {
+				continue
+			}
+			if slices.Contains(strings.Split(attrs, ";"), "4") {
 				hasSixel = true
 			}
 		}
 	}
 	return hasKitty, hasSixel
+}
+
+// isDA1Attrs reports whether s consists only of CSI DA1 parameter bytes (ASCII
+// digits and semicolons).
+func isDA1Attrs(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if (s[i] < '0' || s[i] > '9') && s[i] != ';' {
+			return false
+		}
+	}
+	return true
 }

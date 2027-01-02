@@ -112,6 +112,34 @@ func TestParseQueryResponse(t *testing.T) {
 			name: "kitty error response",
 			resp: "\x1b_Gi=31;EN\x1b\\\x1b[?62;c",
 		},
+		{
+			name:     "sixel before kitty",
+			resp:     "\x1b[?62;4c\x1b_Gi=31;OK\x1b\\",
+			hasKitty: true,
+			hasSixel: true,
+		},
+		{
+			name:     "sixel with trailing bytes",
+			resp:     "\x1b[?62;4c\r\n",
+			hasSixel: true,
+		},
+		{
+			name:     "kitty with extra options",
+			resp:     "\x1b_Ga=q,i=31;OK\x1b\\\x1b[?62;c",
+			hasKitty: true,
+		},
+		{
+			name: "kitty query id prefix mismatch",
+			resp: "\x1b_Gi=310;OK\x1b\\\x1b[?62;c",
+		},
+		{
+			name: "plain text without escape sequences",
+			resp: "i=31;OK 4c",
+		},
+		{
+			name: "non-DA1 CSI private sequence",
+			resp: "\x1b[?2004h;4c",
+		},
 	}
 
 	for _, tc := range tests {
