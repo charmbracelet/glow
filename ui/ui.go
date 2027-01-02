@@ -140,7 +140,7 @@ func (m *model) unloadDocument() []tea.Cmd {
 func newModel(cfg Config, content string) tea.Model {
 	common := commonModel{
 		cfg:    cfg,
-		styles: newStyles(true),
+		styles: newStyles(darkBackgroundFromEnv()),
 	}
 	if cfg.Images {
 		switch cfg.ImageProtocol {

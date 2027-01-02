@@ -2,14 +2,17 @@ package ui
 
 import (
 	"image/color"
+	"os"
+	"strconv"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
 
 // Styles contains all styles used in the UI. They are resolved from light and
 // dark color variants according to the terminal's background color, which
-// Bubble Tea reports via tea.BackgroundColorMsg. Until then, we default to
-// a dark background.
+// Bubble Tea reports via tea.BackgroundColorMsg. Until then, we infer the
+// initial background from COLORFGBG and default to a dark background.
 type Styles struct {
 	lightDark lipgloss.LightDarkFunc
 
@@ -170,4 +173,28 @@ func newStyles(isDark bool) Styles {
 // adaptive returns a color appropriate for the current terminal background.
 func (s Styles) adaptive(light, dark string) color.Color {
 	return s.lightDark(lipgloss.Color(light), lipgloss.Color(dark))
+}
+
+// darkBackgroundFromEnv reports whether COLORFGBG indicates a dark terminal
+// background, defaulting to true when unset or unparseable.
+func darkBackgroundFromEnv() bool {
+	return isDarkColorFGBG(os.Getenv("COLORFGBG"))
+}
+
+// isDarkColorFGBG parses a COLORFGBG value ("<fg>;<bg>" or "<fg>;<extra>;<bg>")
+// and returns false when the trailing ANSI background index is a light color
+// (7 or 9-15). Unset, malformed, or unrecognized values default to true.
+func isDarkColorFGBG(v string) bool {
+	idx := strings.LastIndexByte(v, ';')
+	if idx < 0 {
+		return true
+	}
+	bg, err := strconv.Atoi(strings.TrimSpace(v[idx+1:]))
+	if err != nil {
+		return true
+	}
+	if bg == 7 || (bg >= 9 && bg <= 15) {
+		return false
+	}
+	return true
 }
