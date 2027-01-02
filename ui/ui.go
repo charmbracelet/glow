@@ -236,8 +236,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.common.styles = newStyles(msg.IsDark())
 		m.stash.stylePaginators(m.common.styles)
 	case tea.KeyPressMsg:
+		// An open pager prompt takes every key, so typing "q" doesn't quit.
+		if m.state == stateShowDocument && m.pager.prompt != 0 && msg.String() != "ctrl+c" {
+			var cmd tea.Cmd
+			m.pager, cmd = m.pager.update(msg)
+			return m, cmd
+		}
+
 		switch msg.String() {
 		case "esc":
+			// A focused sidebar closes first, then the search, then an
+			// unfocused sidebar.
+			if m.state == stateShowDocument && m.pager.tocOpen && (m.pager.tocFocus || m.pager.query == "") {
+				return m, m.pager.setTOC(false)
+			}
+			if m.state == stateShowDocument && m.pager.query != "" {
+				m.pager.clearSearch()
+				return m, nil
+			}
 			if m.state == stateShowDocument || m.stash.viewState == stashStateLoadingDocument {
 				batch := m.unloadDocument()
 				return m, tea.Batch(batch...)
