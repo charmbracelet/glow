@@ -234,19 +234,18 @@ func stdinIsPipe() (bool, error) {
 }
 
 func execute(cmd *cobra.Command, args []string) error {
-	// if stdin is a pipe then use stdin for input. note that you can also
-	// explicitly use a - to read from stdin.
-	if yes, err := stdinIsPipe(); err != nil {
-		return err
-	} else if yes {
-		src := &source{reader: os.Stdin}
-		defer src.reader.Close() //nolint:errcheck
-		return executeCLI(cmd, src, os.Stdout)
-	}
-
 	switch len(args) {
-	// TUI running on cwd
+	// No source argument: piped stdin is the document. Otherwise open the
+	// TUI on the working directory. An explicit source, including "-", is
+	// handled below so a filename is never replaced by stdin.
 	case 0:
+		if yes, err := stdinIsPipe(); err != nil {
+			return err
+		} else if yes {
+			src := &source{reader: os.Stdin}
+			defer src.reader.Close() //nolint:errcheck
+			return executeCLI(cmd, src, os.Stdout)
+		}
 		return runTUI("", "")
 
 	// TUI with possible dir argument
