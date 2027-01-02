@@ -82,7 +82,8 @@ func hasRemoteImages(md string) bool {
 
 // isRemoteURL reports whether the given URL is served over http(s).
 func isRemoteURL(u string) bool {
-	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
+	lower := strings.ToLower(u)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 var pagerHelpHeight int

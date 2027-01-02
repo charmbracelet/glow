@@ -41,3 +41,24 @@ func TestGlamourRenderTextSizing(t *testing.T) {
 		t.Errorf("expected no leftover markers in pager output, got %q", out)
 	}
 }
+
+func TestIsRemoteURL(t *testing.T) {
+	cases := []struct {
+		url  string
+		want bool
+	}{
+		{"http://example.com/a.png", true},
+		{"https://example.com/a.png", true},
+		{"HTTP://example.com/a.png", true},
+		{"HTTPS://example.com/a.png", true},
+		{"Http://example.com/a.png", true},
+		{"./local.png", false},
+		{"ftp://example.com/a.png", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := isRemoteURL(tc.url); got != tc.want {
+			t.Errorf("isRemoteURL(%q) = %v, want %v", tc.url, got, tc.want)
+		}
+	}
+}
