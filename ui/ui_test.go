@@ -529,6 +529,16 @@ func TestViewsFillScreen(t *testing.T) {
 	check("empty pager", pager.View())
 	pager.setContent("hello\nworld")
 	check("pager", pager.View())
+
+	pager.toggleHelp()
+	withHelp := pager.View()
+	check("pager with help", withHelp)
+	lines := strings.Split(withHelp, "\n")
+	if !strings.Contains(strings.Join(lines[:min(height, len(lines))], "\n"), "go to top") {
+		t.Error("expected pager help before the bottom of the screen")
+	}
+	pager.toggleHelp()
+	check("pager after closing help", pager.View())
 }
 
 // TestStashLoadErrorLeavesLoadingState checks that a failed document load
