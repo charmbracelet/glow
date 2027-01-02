@@ -19,8 +19,8 @@ style: "auto"
 mouse: false
 # use pager to display markdown
 pager: false
-# word-wrap at width
-width: 80
+# word-wrap at width (default: auto-detect, up to 120 columns)
+# width: 80
 # show all files, including hidden and ignored.
 all: false
 # load images over the network, i.e. from http(s) URLs. Disabled by default,
